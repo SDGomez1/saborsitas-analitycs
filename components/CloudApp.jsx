@@ -13,7 +13,11 @@ import {
   TableBody,
 } from "@/components/ui/table";
 
-import { Component, useRef, useState } from "react";
+import { Component, useEffect, useRef, useState } from "react";
+import {
+  formatQuantity,
+  formatMoney as money,
+} from "../lib/analytics-display.mjs";
 import { useAction, useConvexAuth, useMutation, useQuery } from "convex/react";
 import { useAuthActions } from "@convex-dev/auth/react";
 import { api } from "../convex/_generated/api";
@@ -21,6 +25,12 @@ import PasswordSettings from "./PasswordSettings.jsx";
 import VendtyConnection from "./VendtyConnection.jsx";
 import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import RestaurantOverview, {
+  RestaurantMetrics,
+  RestaurantLoading,
+  ProductInsights,
+  BasketInsight,
+} from "./RestaurantOverview.jsx";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import {
@@ -36,10 +46,6 @@ import {
   Info,
   TriangleAlert,
   FileSpreadsheet,
-  Wallet,
-  TrendingUp,
-  Percent,
-  ShoppingBag,
 } from "lucide-react";
 
 const integer = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 2 });
@@ -83,11 +89,6 @@ const viewIcons = {
   connections: Plug,
 };
 
-function money(value = "0") {
-  const amount = BigInt(value ?? "0");
-  const cents = ((amount < 0n ? -amount : amount) + 5000n) / 10000n;
-  return `${amount < 0n ? "-" : ""}$ ${integer.format(cents / 100n)},${String(cents % 100n).padStart(2, "0")}`;
-}
 function margin(profit, net) {
   const denominator = BigInt(net ?? "0");
   if (denominator <= 0n) return "No disponible";
@@ -180,48 +181,6 @@ function Table({ headers, children }) {
     </div>
   );
 }
-function Metric({ label, value, note, icon: Icon = Wallet }) {
-  return (
-    <Card className="cloud-metric">
-      <div className="cloud-metric-icon">
-        <span>{label}</span>
-        <Icon aria-hidden="true" />
-      </div>
-      <strong>{value}</strong>
-      <small>{note}</small>
-    </Card>
-  );
-}
-function Bars({ rows, labelKey, valueKey = "gross" }) {
-  const maximum = rows.reduce((max, row) => {
-    const value = BigInt(row[valueKey] ?? "0");
-    const abs = value < 0n ? -value : value;
-    return abs > max ? abs : max;
-  }, 1n);
-  return (
-    <div className="cloud-bars">
-      {rows.map((row, index) => {
-        const value = BigInt(row[valueKey] ?? "0");
-        const width =
-          Number(((value < 0n ? -value : value) * 10000n) / maximum) / 100;
-        return (
-          <div className="cloud-bar" key={`${row[labelKey]}-${index}`}>
-            <span>{row[labelKey]}</span>
-            <div className="cloud-bar-track" aria-hidden="true">
-              <i
-                className={value < 0n ? "cloud-negative" : ""}
-                style={{ width: `${width}%` }}
-              />
-            </div>
-            <strong>{money(value)}</strong>
-          </div>
-        );
-      })}
-      {rows.length === 0 && <p>Sin registros para esta selección.</p>}
-    </div>
-  );
-}
-
 class CloudBoundary extends Component {
   state = { error: false };
   static getDerivedStateFromError() {
@@ -366,6 +325,8 @@ function Workspace({ business, settings }) {
   const { signOut } = useAuthActions();
   const localAccess = useQuery(api.settings.localReportAccess, {});
   const [view, setView] = useState("summary");
+  const [productFocus, setProductFocus] = useState("");
+  const focusResults = useRef(false);
   const [range, setRange] = useState({ from: "", to: "" });
   const [selection, setSelection] = useState({
     hour: "",
@@ -389,7 +350,14 @@ function Workspace({ business, settings }) {
     api.analytics.dashboard,
     hasRange && analytical ? { businessId: business._id, ...filters } : "skip",
   );
-  const totals = dashboard?.totals;
+  useEffect(() => {
+    if (focusResults.current && dashboard !== undefined) {
+      document
+        .getElementById(productFocus ? "product-detail" : "analysis-results")
+        ?.focus();
+      focusResults.current = false;
+    }
+  }, [dashboard, view, productFocus]);
   const changeRange = (key, value) =>
     setRange((previous) => {
       const next = {
@@ -401,6 +369,30 @@ function Workspace({ business, settings }) {
       if (key === "to" && value < next.from) next.from = value;
       return next;
     });
+  const resetFilters = () => {
+    setRange({ from: "", to: "" });
+    setSelection({ hour: "", warehouse: "", payment: "", scope: "all" });
+    setProductFocus("");
+  };
+  const explore = ({ view: nextView, day, hour, product, reset }) => {
+    if (reset) resetFilters();
+    if (day) setRange({ from: day, to: day });
+    if (hour) setSelection((previous) => ({ ...previous, hour }));
+    setProductFocus(product || "");
+    if (nextView) setView(nextView);
+    focusResults.current = true;
+  };
+  const recentDays = (days) => {
+    if (!business.to) return;
+    const start = new Date(business.to + "T00:00:00Z");
+    start.setUTCDate(start.getUTCDate() - days + 1);
+    setRange({
+      from: [start.toISOString().slice(0, 10), business.from || ""]
+        .sort()
+        .at(-1),
+      to: business.to,
+    });
+  };
   async function logout() {
     try {
       await signOut();
@@ -440,14 +432,14 @@ function Workspace({ business, settings }) {
                 ? "Tus reportes"
                 : view === "connections"
                   ? "Conexiones y actualizaciones"
-                  : "Ventas y margen bruto"}
+                  : "Tu negocio, de un vistazo"}
             </h1>
             <p>
               {view === "imports"
                 ? "Sube tus archivos de ventas, revisa su estado y descarga los originales."
                 : view === "connections"
                   ? "Conecta Vendty o Gmail para traer tus reportes y mantener tus ventas al día."
-                  : "Explora lo que se vende, cuándo se vende y cuánto aporta."}
+                  : "Entiende qué deja la venta y dónde poner la atención."}
             </p>
           </div>
           <Button
@@ -459,7 +451,13 @@ function Workspace({ business, settings }) {
             Importar reporte
           </Button>
         </div>
-        <Tabs value={view} onValueChange={setView}>
+        <Tabs
+          value={view}
+          onValueChange={(value) => {
+            setView(value);
+            setProductFocus("");
+          }}
+        >
           <div className="cloud-navigation">
             <TabsList aria-label="Secciones del negocio">
               {views.map(([key, label]) => {
@@ -481,6 +479,29 @@ function Workspace({ business, settings }) {
                   className="cloud-card cloud-filters"
                   aria-label="Filtros del análisis"
                 >
+                  <div
+                    className="restaurant-presets"
+                    aria-label="Períodos rápidos"
+                  >
+                    <span>Período a revisar</span>
+                    <Button
+                      variant="outline"
+                      disabled={!business.to}
+                      onClick={() => recentDays(7)}
+                    >
+                      Últimos 7 días del reporte
+                    </Button>
+                    <Button
+                      variant="outline"
+                      disabled={!business.to}
+                      onClick={() => recentDays(30)}
+                    >
+                      Últimos 30 días del reporte
+                    </Button>
+                    <span>
+                      Hasta el último registro disponible, no hasta hoy.
+                    </span>
+                  </div>
                   <Label>
                     Desde
                     <Input
@@ -575,21 +596,24 @@ function Workspace({ business, settings }) {
                       <option value="internal">Solo consumo</option>
                     </NativeSelect>
                   </Label>
-                  <Button
-                    variant="outline"
-                    onClick={() => {
-                      setRange({ from: "", to: "" });
-                      setSelection({
-                        hour: "",
-                        warehouse: "",
-                        payment: "",
-                        scope: "all",
-                      });
-                    }}
-                  >
+                  <Button variant="outline" onClick={resetFilters}>
                     Quitar filtros
                   </Button>
                 </Card>
+                <p
+                  className="sr-only"
+                  role="status"
+                  aria-live="polite"
+                  aria-atomic="true"
+                >
+                  {hasRange && dashboard === undefined
+                    ? "Estamos preparando el análisis del período seleccionado."
+                    : dashboard?.error
+                      ? "No se pudo consultar este período. Acorta las fechas e inténtalo de nuevo."
+                      : dashboard
+                        ? `${dashboard.invoiceCount ?? dashboard.count} facturas registradas. Resultados actualizados.`
+                        : "Selecciona un período para ver los resultados."}
+                </p>
                 {!hasRange ? (
                   <Card className="cloud-card">
                     <Empty title="Tu primer análisis empieza con un reporte">
@@ -599,7 +623,7 @@ function Workspace({ business, settings }) {
                     </Empty>
                   </Card>
                 ) : dashboard === undefined ? (
-                  <Loading>Consultando el período seleccionado…</Loading>
+                  <RestaurantLoading />
                 ) : dashboard.error ? (
                   <Card className="cloud-card cloud-query-error">
                     <Notice kind="warning">{dashboard.error}</Notice>
@@ -610,7 +634,12 @@ function Workspace({ business, settings }) {
                   </Card>
                 ) : (
                   <>
-                    <div className="cloud-data-status">
+                    <div
+                      className="cloud-data-status"
+                      id="analysis-results"
+                      tabIndex={-1}
+                      role="status"
+                    >
                       <span>
                         {integer.format(
                           dashboard.invoiceCount ?? dashboard.count ?? 0,
@@ -618,48 +647,25 @@ function Workspace({ business, settings }) {
                         facturas seleccionadas · {filters.from} al {filters.to}
                       </span>
                       <span>
-                        Actualización de datos n.º{" "}
-                        {dashboard.revision ?? business.revision ?? 0} · Pesos
-                        colombianos
+                        Pesos colombianos · Datos de los reportes disponibles
                       </span>
                     </div>
-                    <section
-                      className="cloud-metrics"
-                      aria-label="Indicadores del período"
-                    >
-                      <Metric
-                        label="Venta con impuestos"
-                        value={money(totals?.gross)}
-                        note="Propinas no incluidas"
+                    <RestaurantMetrics data={dashboard} />
+                    {view === "summary" && (
+                      <RestaurantOverview
+                        data={dashboard}
+                        filters={filters}
+                        onExplore={explore}
                       />
-                      <Metric
-                        icon={TrendingUp}
-                        label="Utilidad bruta"
-                        value={money(totals?.profit)}
-                        note="Lo que queda al restar el costo de los productos a la venta sin impuestos"
-                      />
-                      <Metric
-                        icon={Percent}
-                        label="Margen bruto"
-                        value={margin(totals?.profit, totals?.net)}
-                        note="Porcentaje de la venta sin impuestos que queda como utilidad bruta"
-                      />
-                      <Metric
-                        icon={ShoppingBag}
-                        label="Venta promedio por factura"
-                        value={money(dashboard.average)}
-                        note={`Valor central al ordenar las facturas por total: ${money(dashboard.median)}`}
-                      />
-                    </section>
-                    {(dashboard.invoiceCount ?? dashboard.count ?? 0) === 0 && (
-                      <Notice>
-                        No hay registros para estos filtros. Esto no confirma
-                        que el negocio haya estado cerrado.
-                      </Notice>
                     )}
-                    {view === "summary" && <Summary data={dashboard} />}{" "}
-                    {view === "products" && <Products data={dashboard} />}{" "}
-                    {view === "baskets" && <Baskets data={dashboard} />}{" "}
+                    {view === "products" && (
+                      <Products
+                        key={productFocus}
+                        data={dashboard}
+                        initialProduct={productFocus}
+                      />
+                    )}
+                    {view === "baskets" && <Baskets data={dashboard} />}
                     {view === "invoices" && (
                       <Invoices
                         key={JSON.stringify([filters, business.revision])}
@@ -703,84 +709,6 @@ function Workspace({ business, settings }) {
   );
 }
 
-function Summary({ data }) {
-  const totals = data.totals;
-  return (
-    <>
-      <div className="cloud-chart-grid">
-        <Card className="cloud-card">
-          <div className="cloud-section-title">
-            <div>
-              <h2>Ventas por día</h2>
-              <p>Venta con impuestos del período</p>
-            </div>
-          </div>
-          <Bars rows={data.daily ?? []} labelKey="day" />
-        </Card>
-        <Card className="cloud-card">
-          <div className="cloud-section-title">
-            <div>
-              <h2>En qué horas vendes más</h2>
-              <p>
-                Ventas de cada hora, sumadas para todas las fechas seleccionadas
-              </p>
-            </div>
-          </div>
-          <Bars
-            rows={(data.hourly ?? []).map((row) => ({
-              ...row,
-              label: `${row.hour}:00`,
-            }))}
-            labelKey="label"
-          />
-        </Card>
-      </div>
-      <Card className="cloud-card">
-        <div className="cloud-section-title">
-          <h2>De la venta a la utilidad bruta</h2>
-        </div>
-        <div className="cloud-reconciliation">
-          <div>
-            <span>Venta sin impuestos</span>
-            <strong>{money(totals.net)}</strong>
-          </div>
-          <div>
-            <span>Impuestos</span>
-            <strong>{money(totals.tax)}</strong>
-          </div>
-          <div>
-            <span>Costo de productos según Vendty</span>
-            <strong>{money(totals.cost)}</strong>
-          </div>
-          <div>
-            <span>Descuentos aplicados</span>
-            <strong>{money(totals.discount)}</strong>
-          </div>
-          <div>
-            <span>Unidades</span>
-            <strong>{integer.format(totals.quantity ?? 0)}</strong>
-          </div>
-          <div>
-            <span>Unidades devueltas</span>
-            <strong>{integer.format(totals.returned ?? 0)}</strong>
-          </div>
-        </div>
-        <p className="cloud-card-note">
-          La venta sin impuestos ya tiene los descuentos aplicados. Si una
-          factura se pagó con varios medios, se muestra la combinación: el
-          reporte no indica cuánto se pagó con cada uno.
-        </p>
-      </Card>
-      <Card className="cloud-card">
-        <div className="cloud-section-title">
-          <h2>Ventas por tipo de pago</h2>
-        </div>
-        <GroupTable rows={data.payments ?? []} label="Tipo de pago" />
-      </Card>
-    </>
-  );
-}
-
 function GroupTable({ rows, label = "Grupo" }) {
   return (
     <Table
@@ -802,7 +730,7 @@ function GroupTable({ rows, label = "Grupo" }) {
               <small>{row.key}</small>
             )}
           </TableCell>
-          <TableCell>{integer.format(row.quantity ?? 0)}</TableCell>
+          <TableCell>{formatQuantity(row.quantity ?? 0)}</TableCell>
           <TableCell>{money(row.net)}</TableCell>
           <TableCell>{money(row.cost)}</TableCell>
           <TableCell
@@ -820,15 +748,22 @@ function GroupTable({ rows, label = "Grupo" }) {
   );
 }
 
-function Products({ data }) {
+function Products({ data, initialProduct = "" }) {
   const [group, setGroup] = useState("products");
   const [search, setSearch] = useState("");
+  const [selectedProduct, setSelectedProduct] = useState(initialProduct);
+  const detailTitle = useRef(null);
+  useEffect(() => {
+    if (selectedProduct) detailTitle.current?.focus();
+  }, [selectedProduct]);
   const [order, setOrder] = useState("net");
   const entries = (data[group] ?? [])
     .filter((row) =>
-      `${row.label ?? row.name ?? ""} ${row.key ?? row.code ?? ""}`
-        .toLocaleLowerCase("es")
-        .includes(search.toLocaleLowerCase("es")),
+      selectedProduct && group === "products"
+        ? (row.code ?? row.key) === selectedProduct
+        : `${row.label ?? row.name ?? ""} ${row.key ?? row.code ?? ""}`
+            .toLocaleLowerCase("es")
+            .includes(search.toLocaleLowerCase("es")),
     )
     .sort((a, b) => {
       const x = BigInt(a[order] ?? "0"),
@@ -836,116 +771,148 @@ function Products({ data }) {
       return x === y ? 0 : x > y ? -1 : 1;
     });
   return (
-    <Card className="cloud-card">
-      <div className="cloud-section-title">
-        <div>
-          <h2>Qué aporta cada producto</h2>
-          <p>
-            Consulta las ventas y la utilidad por producto, categoría o
-            proveedor. Una factura puede aparecer en varios grupos si contiene
-            productos de cada uno.
-          </p>
+    <>
+      <ProductInsights
+        data={data}
+        onProduct={(product) => {
+          setSelectedProduct(product.code);
+          setSearch("");
+          setGroup("products");
+        }}
+      />
+      <Card className="cloud-card">
+        <div className="cloud-section-title">
+          <div>
+            <h2 ref={detailTitle} id="product-detail" tabIndex={-1}>
+              Detalle de productos
+            </h2>
+            <p>
+              Consulta las ventas y la utilidad por producto, categoría o
+              proveedor. Una factura puede aparecer en varios grupos si contiene
+              productos de cada uno.
+            </p>
+          </div>
         </div>
-      </div>
-      <div className="cloud-controls">
-        <Label>
-          Agrupar por
-          <NativeSelect
-            value={group}
-            onChange={(e) => setGroup(e.target.value)}
-          >
-            <option value="products">Producto</option>
-            <option value="categories">Categoría</option>
-            <option value="suppliers">Proveedor</option>
-          </NativeSelect>
-        </Label>
-        <Label className="cloud-grow">
-          Buscar
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Nombre o código"
+        <div className="cloud-controls">
+          <Label>
+            Agrupar por
+            <NativeSelect
+              value={group}
+              onChange={(e) => {
+                setGroup(e.target.value);
+                setSelectedProduct("");
+              }}
+            >
+              <option value="products">Producto</option>
+              <option value="categories">Categoría</option>
+              <option value="suppliers">Proveedor</option>
+            </NativeSelect>
+          </Label>
+          <Label className="cloud-grow">
+            Buscar
+            <Input
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setSelectedProduct("");
+              }}
+              placeholder="Nombre o código"
+            />
+          </Label>
+          <Label>
+            Ordenar por
+            <NativeSelect
+              value={order}
+              onChange={(e) => setOrder(e.target.value)}
+            >
+              <option value="net">Venta sin impuestos</option>
+              <option value="profit">Utilidad bruta</option>
+            </NativeSelect>
+          </Label>
+        </div>
+        {selectedProduct && (
+          <div className="cloud-controls">
+            <span>
+              Mostrando el producto seleccionado:{" "}
+              {entries[0]?.name ?? selectedProduct}.
+            </span>
+            <Button variant="outline" onClick={() => setSelectedProduct("")}>
+              Ver todos los productos
+            </Button>
+          </div>
+        )}
+        {entries.length ? (
+          <GroupTable
+            rows={entries}
+            label={
+              group === "products"
+                ? "Producto / código"
+                : group === "categories"
+                  ? "Categoría"
+                  : "Proveedor"
+            }
           />
-        </Label>
-        <Label>
-          Ordenar por
-          <NativeSelect
-            value={order}
-            onChange={(e) => setOrder(e.target.value)}
-          >
-            <option value="net">Venta sin impuestos</option>
-            <option value="profit">Utilidad bruta</option>
-          </NativeSelect>
-        </Label>
-      </div>
-      {entries.length ? (
-        <GroupTable
-          rows={entries}
-          label={
-            group === "products"
-              ? "Producto / código"
-              : group === "categories"
-                ? "Categoría"
-                : "Proveedor"
-          }
-        />
-      ) : (
-        <Empty title="No hay coincidencias">
-          Prueba otro nombre o cambia los filtros.
-        </Empty>
-      )}
-    </Card>
+        ) : (
+          <Empty title="No hay coincidencias">
+            Prueba otro nombre o cambia los filtros.
+          </Empty>
+        )}
+      </Card>
+    </>
   );
 }
 
 function Baskets({ data }) {
   return (
-    <Card className="cloud-card">
-      <div className="cloud-section-title">
-        <div>
-          <h2>Productos que se venden juntos</h2>
-          <p>
-            Cada pareja cuenta una sola vez por factura, incluso si un producto
-            aparece en varias líneas.
-          </p>
+    <>
+      <BasketInsight data={data} />
+      <Card className="cloud-card">
+        <div className="cloud-section-title">
+          <div>
+            <h2>Productos que se venden juntos</h2>
+            <p>
+              Cada pareja cuenta una sola vez por factura, incluso si un
+              producto aparece en varias líneas.
+            </p>
+          </div>
         </div>
-      </div>
-      {data.baskets?.length ? (
-        <Table
-          headers={[
-            "Pareja de productos",
-            "Facturas con ambos",
-            "% de todas las facturas",
-            "% de compras de A con B",
-            "% de compras de B con A",
-          ]}
-        >
-          {data.baskets.map((pair, index) => (
-            <TableRow key={pair.key ?? pair.codes?.join("|") ?? index}>
-              <TableCell className="cloud-text-cell">
-                {(pair.labels ?? pair.names ?? pair.codes ?? []).join(" + ")}
-              </TableCell>
-              <TableCell>
-                {integer.format(pair.count ?? pair.invoiceCount ?? 0)}
-              </TableCell>
-              <TableCell>{percentage(pair.support)}</TableCell>
-              <TableCell>{percentage(pair.aToB)}</TableCell>
-              <TableCell>{percentage(pair.bToA)}</TableCell>
-            </TableRow>
-          ))}
-        </Table>
-      ) : (
-        <Empty title="Sin parejas para esta selección">
-          Las facturas deben contener al menos dos productos distintos.
-        </Empty>
-      )}
-      <p className="cloud-card-note">
-        A es el primer producto de la pareja y B el segundo. Por ejemplo, un 40
-        % en «compras de A con B» significa que 4 de cada 10 facturas con A
-        también tienen B. Que se compren juntos no significa que uno provoque la
-        compra del otro.
-      </p>
-    </Card>
+        {data.baskets?.length ? (
+          <Table
+            headers={[
+              "Pareja de productos",
+              "Facturas con ambos",
+              "% de todas las facturas",
+              "% de compras de A con B",
+              "% de compras de B con A",
+            ]}
+          >
+            {data.baskets.map((pair, index) => (
+              <TableRow key={pair.key ?? pair.codes?.join("|") ?? index}>
+                <TableCell className="cloud-text-cell">
+                  {(pair.labels ?? pair.names ?? pair.codes ?? []).join(" + ")}
+                </TableCell>
+                <TableCell>
+                  {integer.format(pair.count ?? pair.invoiceCount ?? 0)}
+                </TableCell>
+                <TableCell>{percentage(pair.support)}</TableCell>
+                <TableCell>{percentage(pair.aToB)}</TableCell>
+                <TableCell>{percentage(pair.bToA)}</TableCell>
+              </TableRow>
+            ))}
+          </Table>
+        ) : (
+          <Empty title="Sin parejas para esta selección">
+            Las facturas deben contener al menos dos productos distintos.
+          </Empty>
+        )}
+        <p className="cloud-card-note">
+          A es el primer producto de la pareja y B el segundo. Por ejemplo, un
+          40 % en «compras de A con B» significa que 4 de cada 10 facturas con A
+          también tienen B. Que se compren juntos no significa que uno provoque
+          la compra del otro.
+        </p>
+      </Card>
+    </>
   );
 }
 
@@ -1014,7 +981,7 @@ function Invoices({ businessId, filters }) {
                         {line.product}
                         <small>{line.code}</small>
                       </TableCell>
-                      <TableCell>{integer.format(line.quantity)}</TableCell>
+                      <TableCell>{formatQuantity(line.quantity)}</TableCell>
                       <TableCell>{money(line.net)}</TableCell>
                       <TableCell>{money(line.tax)}</TableCell>
                       <TableCell>{money(line.gross)}</TableCell>
@@ -1065,7 +1032,7 @@ function Invoices({ businessId, filters }) {
                 <TableCell>{invoice.timestamp}</TableCell>
                 <TableCell>{invoice.warehouse}</TableCell>
                 <TableCell>{invoice.payment}</TableCell>
-                <TableCell>{integer.format(invoice.quantity)}</TableCell>
+                <TableCell>{formatQuantity(invoice.quantity)}</TableCell>
                 <TableCell>{money(invoice.gross)}</TableCell>
                 <TableCell
                   className={
