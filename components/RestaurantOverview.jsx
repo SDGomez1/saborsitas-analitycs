@@ -14,6 +14,8 @@ import {
   CircleAlert,
   Utensils,
   Info,
+  Boxes,
+  ShoppingBasket,
 } from "lucide-react";
 import { buildRestaurantInsights } from "../lib/restaurant-insights.mjs";
 import {
@@ -45,9 +47,10 @@ export function RestaurantLoading() {
   );
 }
 
-export function RestaurantMetrics({ data }) {
+export function RestaurantMetrics({ data, view = "summary" }) {
   const insight = useMemo(() => buildRestaurantInsights(data), [data]);
-  const metrics = [
+  let heading = "Resultados del período";
+  let metrics = [
     [
       "Ventas sin impuestos",
       money(data.totals.net),
@@ -73,10 +76,99 @@ export function RestaurantMetrics({ data }) {
       ChartNoAxesCombined,
     ],
   ];
+  if (view === "products") {
+    heading = "Productos del período";
+    metrics = [
+      [
+        "Productos con registros",
+        number(insight.products.length),
+        "Productos distintos que aparecen en las ventas seleccionadas.",
+        Boxes,
+      ],
+      [
+        "Unidades informadas",
+        quantity(data.totals.quantity),
+        "Cantidad del reporte; no se descuentan devoluciones otra vez.",
+        ShoppingBag,
+      ],
+      [
+        "Productos por debajo del costo",
+        number(insight.lossProducts.length),
+        "Su venta acumulada sin impuestos no cubre el costo informado.",
+        CircleAlert,
+      ],
+      [
+        "Costos por revisar",
+        number(insight.costReviewProducts.length),
+        "Productos con costo total cero o negativo en esta selección.",
+        Wallet,
+      ],
+    ];
+  } else if (view === "baskets") {
+    heading = "Compras conjuntas del período";
+    const leadingPair = insight.pairs[0];
+    const pairedProducts = new Set(insight.pairs.flatMap((pair) => pair.codes));
+    metrics = [
+      [
+        "Parejas encontradas",
+        number(insight.pairs.length),
+        "Combinaciones distintas de dos productos en una misma factura.",
+        ShoppingBasket,
+      ],
+      [
+        "Productos en parejas",
+        number(pairedProducts.size),
+        "Cada producto se cuenta una vez, aunque aparezca en varias parejas.",
+        Boxes,
+      ],
+      [
+        "Mayor frecuencia de una pareja",
+        leadingPair ? number(leadingPair.count) : "Sin datos",
+        "Facturas que contienen la pareja más frecuente; puede haber empates.",
+        ReceiptText,
+      ],
+      [
+        "Presencia de la pareja más frecuente",
+        leadingPair && insight.count > 0
+          ? percent(leadingPair.count / insight.count)
+          : "Sin datos",
+        "Porcentaje de todas las facturas seleccionadas, no de las unidades.",
+        ChartNoAxesCombined,
+      ],
+    ];
+  } else if (view === "invoices") {
+    heading = "Facturas del período";
+    metrics = [
+      [
+        "Facturas seleccionadas",
+        number(insight.count),
+        "Total del período y los filtros, incluidas las demás páginas.",
+        ReceiptText,
+      ],
+      [
+        "Valor facturado con impuestos",
+        money(data.totals.gross),
+        "Suma de las facturas seleccionadas. No incluye propinas.",
+        Wallet,
+      ],
+      [
+        "Valor central de las facturas",
+        money(insight.count > 0 ? data.median : null),
+        "Mediana con impuestos: el punto medio al ordenar sus valores.",
+        ShoppingBag,
+      ],
+      [
+        "Facturas por debajo del costo",
+        number(data.lossCount),
+        "Su venta sin impuestos no cubre el costo informado de sus productos.",
+        CircleAlert,
+      ],
+    ];
+  }
   return (
     <section
       className="cloud-metrics restaurant-metrics"
-      aria-label="Resultados del período"
+      aria-label={heading}
     >
       {metrics.map(([label, value, note, Icon]) => (
         <Card className="cloud-metric" key={label}>
@@ -337,6 +429,11 @@ export default function RestaurantOverview({ data, filters, onExplore }) {
           {filters.payment || "Todos los pagos"}
         </span>
       </div>
+      <p className="restaurant-coverage-note">
+        {insight.unobservedDays > 0
+          ? `${insight.unobservedDays} fechas sin registros con estos filtros. No equivalen a días cerrados ni a ventas en cero.`
+          : "Las fechas con registros no confirman que todos los reportes del período estén completos."}
+      </p>
       {!insight.count ? (
         <Card className="cloud-card restaurant-empty" role="status">
           <h2>No hay ventas registradas para esta selección</h2>
@@ -350,174 +447,6 @@ export default function RestaurantOverview({ data, filters, onExplore }) {
         </Card>
       ) : (
         <>
-          <Card className="cloud-card restaurant-priorities">
-            <SectionTitle
-              eyebrow="DÓNDE PONER LA ATENCIÓN"
-              title="Tres señales para decidir"
-            />
-            <div className="restaurant-signal-grid">
-              <section>
-                <Clock3 aria-hidden="true" />
-                <h3>
-                  {filters.hour
-                    ? "Estás mirando una sola hora"
-                    : "La hora con más facturas"}
-                </h3>
-                <strong>
-                  {filters.hour
-                    ? `${filters.hour}:00–${filters.hour}:59`
-                    : peak
-                      ? `${peak.hour}:00–${peak.hour}:59`
-                      : "Sin registros"}
-                </strong>
-                <p>
-                  {filters.hour
-                    ? "Quita el filtro de hora para comparar los momentos del día."
-                    : peak
-                      ? `${number(peak.count)} facturas (${percent(insight.peakShare)} del período). ${
-                          insight.peakHours.length > 1
-                            ? `Comparte el primer lugar con ${insight.peakHours
-                                .slice(1)
-                                .map((row) => `${row.hour}:00`)
-                                .join(", ")}.`
-                            : "Revisa la preparación de productos para esa franja."
-                        }`
-                      : "No hay horas con ventas registradas."}
-                </p>
-                {peak && (
-                  <Button
-                    variant="outline"
-                    onClick={() =>
-                      onExplore({ view: "invoices", hour: peak.hour })
-                    }
-                  >
-                    Ver esas facturas
-                  </Button>
-                )}
-              </section>
-              <section>
-                <CircleAlert aria-hidden="true" />
-                <h3>Ventas que conviene revisar</h3>
-                <strong>{number(data.lossCount)} facturas</strong>
-                <p>
-                  Su venta sin impuestos no cubre el costo informado de sus
-                  productos. Representan el {percent(insight.lossFrequency)} de
-                  las facturas.
-                </p>
-                <Button
-                  variant="outline"
-                  onClick={() => onExplore({ view: "invoices" })}
-                >
-                  Abrir todas las facturas
-                </Button>
-              </section>
-              <section>
-                <Utensils aria-hidden="true" />
-                <h3>Descuentos del período</h3>
-                <strong>{money(data.totals.discount)}</strong>
-                <p>
-                  {number(data.discountedCount)} facturas con descuento (
-                  {percent(insight.discountFrequency)}). Ya están descontados de
-                  las ventas; no se restan de nuevo.
-                </p>
-                <span className="restaurant-hint">
-                  Revisa su efecto junto al costo de los productos.
-                </span>
-              </section>
-            </div>
-          </Card>
-          <div className="restaurant-finance-grid">
-            <Card className="cloud-card">
-              <SectionTitle
-                eyebrow="LO QUE DEJA LA VENTA"
-                title="De cada $100 vendidos sin impuestos"
-              >
-                Según los costos de productos registrados en Vendty.
-              </SectionTitle>
-              {insight.costShare !== null ? (
-                <div className="restaurant-cost">
-                  {insight.costShare >= 0 && insight.costShare <= 1 ? (
-                    <div className="restaurant-cost-track" aria-hidden="true">
-                      <span style={{ width: `${costWidth}%` }} />
-                    </div>
-                  ) : (
-                    <p className="cloud-loss">
-                      {insight.costShare > 1
-                        ? "El costo de los productos supera las ventas sin impuestos."
-                        : "El costo informado es negativo. Revisa ese dato antes de tomar decisiones."}
-                    </p>
-                  )}
-                  <dl>
-                    <div>
-                      <dt>Costo de los productos</dt>
-                      <dd>{percent(insight.costShare)}</dd>
-                    </div>
-                    <div>
-                      <dt>Queda para otros gastos</dt>
-                      <dd
-                        className={
-                          BigInt(data.totals.profit) < 0n ? "cloud-loss" : ""
-                        }
-                      >
-                        {percent(insight.contributionShare)}
-                      </dd>
-                    </div>
-                  </dl>
-                </div>
-              ) : (
-                <p className="cloud-card-note">
-                  No se puede calcular esta proporción porque las ventas sin
-                  impuestos son cero o negativas.
-                </p>
-              )}
-              <div className="restaurant-money-flow">
-                <div>
-                  <span>Ventas sin impuestos</span>
-                  <strong>{money(data.totals.net)}</strong>
-                </div>
-                <div>
-                  <span>Menos costo de productos</span>
-                  <strong>{money(data.totals.cost)}</strong>
-                </div>
-                <div>
-                  <span>Queda antes de otros gastos</span>
-                  <strong>{money(data.totals.profit)}</strong>
-                </div>
-              </div>
-              <p className="cloud-card-note">
-                Falta descontar nómina, arriendo, comisiones y otros gastos.{" "}
-                {insight.costReviewProducts.length > 0 &&
-                  `${insight.costReviewProducts.length} productos tienen costo cero o negativo: verifica ese dato antes de tomar decisiones.`}
-              </p>
-            </Card>
-            <Card className="cloud-card restaurant-limits">
-              <SectionTitle
-                eyebrow="PARA COMPLETAR LA FOTO"
-                title="Lo que este reporte todavía no cuenta"
-              />
-              <div className="restaurant-limits-body">
-                <Info aria-hidden="true" />
-                <div>
-                  <h3>Vender más no siempre es ganar más</h3>
-                  <p>
-                    Para conocer la ganancia final faltan los gastos del negocio
-                    y las comisiones de domicilios y pagos.
-                  </p>
-                  <h3>También falta conocer la operación</h3>
-                  <p>
-                    Este reporte no indica desperdicio de comida, horas del
-                    equipo ni tiempo de preparación. No calculamos esos
-                    resultados con datos de ventas.
-                  </p>
-                  <p>
-                    {insight.unobservedDays > 0
-                      ? `${insight.unobservedDays} fechas no tienen registros con estos filtros. No las tomes como días cerrados o ventas en cero.`
-                      : "Hay registros en cada fecha seleccionada. Esto no confirma que todos los reportes del período estén completos."}
-                  </p>
-                </div>
-              </div>
-            </Card>
-          </div>
           <div className="restaurant-chart-heading">
             <div>
               <span className="cloud-eyebrow">EL RITMO DEL NEGOCIO</span>
@@ -579,6 +508,163 @@ export default function RestaurantOverview({ data, filters, onExplore }) {
               />
             </Card>
           </div>
+          <div className="restaurant-finance-grid">
+            <Card className="cloud-card">
+              <SectionTitle
+                eyebrow="LO QUE DEJA LA VENTA"
+                title="De cada $100 vendidos sin impuestos"
+              >
+                Según los costos de productos registrados en Vendty.
+              </SectionTitle>
+              {insight.costShare !== null ? (
+                <div className="restaurant-cost">
+                  {insight.costShare >= 0 && insight.costShare <= 1 ? (
+                    <div className="restaurant-cost-track" aria-hidden="true">
+                      <span style={{ width: `${costWidth}%` }} />
+                    </div>
+                  ) : (
+                    <p className="cloud-loss">
+                      {insight.costShare > 1
+                        ? "El costo de los productos supera las ventas sin impuestos."
+                        : "El costo informado es negativo. Revisa ese dato antes de tomar decisiones."}
+                    </p>
+                  )}
+                  <dl>
+                    <div>
+                      <dt>Costo de los productos</dt>
+                      <dd>{percent(insight.costShare)}</dd>
+                    </div>
+                    <div>
+                      <dt>Queda para otros gastos</dt>
+                      <dd
+                        className={
+                          BigInt(data.totals.profit) < 0n ? "cloud-loss" : ""
+                        }
+                      >
+                        {percent(insight.contributionShare)}
+                      </dd>
+                    </div>
+                  </dl>
+                </div>
+              ) : (
+                <p className="cloud-card-note">
+                  No se puede calcular esta proporción porque las ventas sin
+                  impuestos son cero o negativas.
+                </p>
+              )}
+              <div className="restaurant-money-flow">
+                <div>
+                  <span>Ventas sin impuestos</span>
+                  <strong>{money(data.totals.net)}</strong>
+                </div>
+                <div>
+                  <span>Menos costo de productos</span>
+                  <strong>{money(data.totals.cost)}</strong>
+                </div>
+                <div>
+                  <span>Queda antes de otros gastos</span>
+                  <strong
+                    className={
+                      BigInt(data.totals.profit) < 0n ? "cloud-loss" : undefined
+                    }
+                  >
+                    {money(data.totals.profit)}
+                  </strong>
+                </div>
+              </div>
+              <p className="cloud-card-note">
+                Falta descontar nómina, arriendo, comisiones y otros gastos.{" "}
+                {insight.costReviewProducts.length > 0 &&
+                  `${insight.costReviewProducts.length} productos tienen costo cero o negativo: verifica ese dato antes de tomar decisiones.`}
+              </p>
+            </Card>
+            <Card className="cloud-card restaurant-priorities">
+              <SectionTitle
+                eyebrow="DÓNDE PONER LA ATENCIÓN"
+                title="En qué enfocarte"
+              />
+              <div className="restaurant-signal-grid">
+                <section>
+                  <Clock3 aria-hidden="true" />
+                  <div className="restaurant-signal-content">
+                    <h3>
+                      {filters.hour
+                        ? "Estás mirando una sola hora"
+                        : "La hora con más facturas"}
+                    </h3>
+                    <strong>
+                      {filters.hour
+                        ? `${filters.hour}:00–${filters.hour}:59`
+                        : peak
+                          ? `${peak.hour}:00–${peak.hour}:59`
+                          : "Sin registros"}
+                    </strong>
+                    <p>
+                      {filters.hour
+                        ? "Quita el filtro de hora para comparar los momentos del día."
+                        : peak
+                          ? `${number(peak.count)} facturas (${percent(insight.peakShare)} del período). ${
+                              insight.peakHours.length > 1
+                                ? `Comparte el primer lugar con ${insight.peakHours
+                                    .slice(1)
+                                    .map((row) => `${row.hour}:00`)
+                                    .join(", ")}.`
+                                : "Revisa la preparación de productos para esa franja."
+                            }`
+                          : "No hay horas con ventas registradas."}
+                    </p>
+                    {peak && (
+                      <Button
+                        variant="outline"
+                        onClick={() =>
+                          onExplore({ view: "invoices", hour: peak.hour })
+                        }
+                      >
+                        Ver esas facturas
+                      </Button>
+                    )}
+                  </div>
+                </section>
+                <section
+                  className={
+                    data.lossCount > 0 ? "restaurant-signal-warning" : undefined
+                  }
+                >
+                  <CircleAlert aria-hidden="true" />
+                  <div className="restaurant-signal-content">
+                    <h3>Ventas que conviene revisar</h3>
+                    <strong>{number(data.lossCount)} facturas</strong>
+                    <p>
+                      Su venta sin impuestos no cubre el costo informado de sus
+                      productos. Representan el {percent(insight.lossFrequency)}{" "}
+                      de las facturas.
+                    </p>
+                    <Button
+                      variant="outline"
+                      onClick={() => onExplore({ view: "invoices" })}
+                    >
+                      Abrir todas las facturas
+                    </Button>
+                  </div>
+                </section>
+                <section>
+                  <Utensils aria-hidden="true" />
+                  <div className="restaurant-signal-content">
+                    <h3>Descuentos del período</h3>
+                    <strong>{money(data.totals.discount)}</strong>
+                    <p>
+                      {number(data.discountedCount)} facturas con descuento (
+                      {percent(insight.discountFrequency)}). Ya están
+                      descontados de las ventas; no se restan de nuevo.
+                    </p>
+                    <span className="restaurant-hint">
+                      Revisa su efecto junto al costo de los productos.
+                    </span>
+                  </div>
+                </section>
+              </div>
+            </Card>
+          </div>
           <ProductInsights
             data={data}
             onProduct={(product) =>
@@ -589,6 +675,27 @@ export default function RestaurantOverview({ data, filters, onExplore }) {
             data={data}
             onExplore={() => onExplore({ view: "baskets" })}
           />
+          <details className="restaurant-details restaurant-limits">
+            <summary>
+              <Info aria-hidden="true" />
+              Lo que este reporte todavía no cuenta
+            </summary>
+            <div className="restaurant-limits-body">
+              <div>
+                <h3>Vender más no siempre es ganar más</h3>
+                <p>
+                  Para conocer la ganancia final faltan los gastos del negocio y
+                  las comisiones de domicilios y pagos.
+                </p>
+                <h3>También falta conocer la operación</h3>
+                <p>
+                  Este reporte no indica desperdicio de comida, horas del equipo
+                  ni tiempo de preparación. No calculamos esos resultados con
+                  datos de ventas.
+                </p>
+              </div>
+            </div>
+          </details>
           <details className="restaurant-details">
             <summary>Ver impuestos, pagos y otros detalles del período</summary>
             <div className="restaurant-detail-grid">

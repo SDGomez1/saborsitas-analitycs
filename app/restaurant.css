@@ -16,27 +16,57 @@
   font-size: 14px;
 }
 .restaurant-metrics .cloud-metric small {
-  font-size: 14px;
+  font-size: 13px;
   color: #526259;
 }
 .restaurant-metrics .cloud-metric-icon {
   font-size: 14px;
-  align-items: flex-start;
+  align-items: center;
+  min-height: 40px;
+}
+.restaurant-metrics .cloud-metric-icon svg {
+  width: 36px;
+  height: 36px;
+  padding: 9px;
+  border-radius: 10px;
+  background: #edf5f0;
+}
+.restaurant-metrics .cloud-metric:first-child .cloud-metric-icon svg {
+  background: #dcece3;
 }
 .restaurant-metrics .cloud-metric strong {
-  font-size: clamp(23px, 2.1vw, 30px);
+  font-size: clamp(1.25rem, 8cqi, 1.875rem);
+  margin: 16px 0 10px;
 }
 .restaurant-context {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 12px;
-  margin-bottom: 24px;
+  margin-bottom: 8px;
   font-size: 14px;
   color: #526259;
 }
 .restaurant-context [data-slot="badge"] {
   font-size: 13px;
+}
+.restaurant-coverage-note {
+  margin: 0 0 24px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.restaurant-overview .cloud-card,
+.restaurant-products,
+.restaurant-basket {
+  border-radius: 16px;
+}
+.restaurant-overview .cloud-section-title {
+  align-items: flex-start;
+}
+.restaurant-overview .cloud-section-title .cloud-eyebrow {
+  margin-bottom: 8px;
+  font-size: 10px;
+  letter-spacing: 1.2px;
 }
 .restaurant-overview p,
 .restaurant-products p,
@@ -44,51 +74,68 @@
   line-height: 1.65;
 }
 .restaurant-priorities {
-  background: #f4f8f5;
-  border-color: #cddfd4;
+  background: var(--card);
 }
 .restaurant-signal-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  padding: 0 24px 24px;
-  gap: 28px;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0 24px 8px;
 }
 .restaurant-signal-grid section {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  gap: 14px;
   align-items: flex-start;
   min-width: 0;
-  border-top: 1px solid #cddfd4;
-  padding-top: 20px;
+  border-top: 1px solid var(--border);
+  padding: 18px 0;
 }
 .restaurant-signal-grid section > svg {
-  width: 21px;
-  height: 21px;
+  width: 36px;
+  height: 36px;
+  padding: 8px;
+  border-radius: 10px;
+  background: #edf5f0;
   color: #16654e;
-  margin-bottom: 15px;
 }
-.restaurant-signal-grid section > strong {
-  font-size: 26px;
+.restaurant-signal-grid .restaurant-signal-warning > svg {
+  color: #925316;
+  background: #fff4df;
+}
+.restaurant-signal-content {
+  min-width: 0;
+  container-type: inline-size;
+}
+.restaurant-signal-content h3 {
+  font-size: 14px;
+}
+.restaurant-signal-content > strong {
+  display: block;
+  font-size: clamp(18px, 7cqi, 23px);
   font-weight: 700;
   line-height: 1.3;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow-x: auto;
+  font-variant-numeric: tabular-nums;
 }
 .restaurant-signal-grid p {
-  margin: 12px 0 18px;
+  margin: 7px 0 12px;
   color: #44584d;
-  font-size: 14px;
+  font-size: 13px;
 }
-.restaurant-signal-grid button,
-.restaurant-hint {
-  margin-top: auto;
+.restaurant-signal-grid button {
+  height: auto;
+  min-height: 36px;
+  white-space: normal;
 }
 .restaurant-hint {
   color: #44584d;
-  font-size: 14px;
+  font-size: 12px;
 }
 .restaurant-finance-grid {
   display: grid;
-  grid-template-columns: 1.2fr 1fr;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  align-items: start;
   gap: 22px;
 }
 .restaurant-cost {
@@ -117,10 +164,12 @@
   color: #526259;
 }
 .restaurant-cost dd {
-  font-size: 26px;
+  font-size: clamp(20px, 2.2vw, 26px);
   font-weight: 700;
   margin-top: 5px;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow-x: auto;
 }
 .restaurant-money-flow {
   padding: 0 24px;
@@ -136,9 +185,21 @@
 }
 .restaurant-money-flow > div:last-child {
   font-weight: 650;
+  color: var(--primary);
+  background: var(--accent);
+  border-radius: 8px;
+  margin: 8px -12px 0;
+  padding: 14px 12px;
+  border: 0;
+}
+.restaurant-money-flow strong {
+  white-space: nowrap;
+  max-width: 100%;
+  overflow-x: auto;
+  font-variant-numeric: tabular-nums;
 }
 .restaurant-limits-body {
-  padding: 0 24px 24px;
+  padding-top: 20px;
   display: flex;
   gap: 14px;
 }
@@ -164,7 +225,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 20px;
-  margin: 14px 0 22px;
+  margin: 0 0 18px;
 }
 .restaurant-chart-heading h2 {
   margin-top: 8px;
@@ -176,7 +237,7 @@
 }
 .restaurant-series {
   padding: 0 14px 20px;
-  max-height: 390px;
+  max-height: 360px;
   overflow: auto;
   scrollbar-gutter: stable;
 }
@@ -197,6 +258,9 @@
   font-size: 13px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  min-width: 0;
+  overflow-x: auto;
 }
 .restaurant-track {
   background: #edf1ee;
@@ -249,6 +313,11 @@
   font-size: 16px;
   overflow-wrap: anywhere;
 }
+.restaurant-product > div:nth-child(2) strong {
+  white-space: nowrap;
+  overflow-x: auto;
+  font-variant-numeric: tabular-nums;
+}
 .restaurant-product span {
   display: block;
   font-size: 14px;
@@ -286,6 +355,7 @@
   border-radius: 12px;
   padding: 0 24px 20px;
   background: white;
+  margin-bottom: 20px;
 }
 .restaurant-details summary {
   font-size: 16px;
@@ -293,6 +363,14 @@
   cursor: pointer;
   padding: 20px 0 0;
   min-height: 48px;
+}
+.restaurant-details summary > svg {
+  display: inline-block;
+  vertical-align: text-bottom;
+  width: 18px;
+  height: 18px;
+  margin-right: 8px;
+  color: var(--primary);
 }
 .restaurant-detail-grid {
   display: grid;
@@ -310,6 +388,13 @@
 .restaurant-details > p {
   color: #526259;
   font-size: 14px;
+}
+.restaurant-detail-grid strong,
+.restaurant-payment strong {
+  white-space: nowrap;
+  overflow-x: auto;
+  max-width: 100%;
+  font-variant-numeric: tabular-nums;
 }
 .restaurant-payment {
   display: flex;
@@ -356,9 +441,6 @@
   .restaurant-finance-grid {
     grid-template-columns: 1fr;
   }
-  .restaurant-signal-grid {
-    gap: 20px;
-  }
 }
 @media (max-width: 700px) {
   .restaurant-signal-grid,
@@ -384,9 +466,26 @@
     padding-right: 18px;
   }
   .restaurant-series-row {
-    grid-template-columns: minmax(76px, 0.7fr) minmax(20px, 0.7fr) auto;
+    grid-template-columns: minmax(0, 0.65fr) minmax(0, 1fr);
     gap: 7px;
     font-size: 13px;
+  }
+  .restaurant-series-row > span:first-child {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .restaurant-series-row strong {
+    grid-column: 2;
+    grid-row: 1;
+    text-align: right;
+  }
+  .restaurant-series-row .restaurant-track {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .restaurant-cost dl {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
   }
   .restaurant-series-row strong {
     font-size: 12px;
@@ -398,6 +497,11 @@
     white-space: normal;
     height: auto;
     min-height: 44px;
+  }
+}
+@container workspace (max-width: 850px) {
+  .restaurant-finance-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -3,6 +3,14 @@
 import { useState } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
+import {
+  CircleCheck,
+  CircleMinus,
+  CircleX,
+  Clock3,
+  LoaderCircle,
+  TriangleAlert,
+} from "lucide-react";
 import { api } from "../convex/_generated/api";
 import { businessDay, reportRange } from "../lib/vendty-schedule.mjs";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -36,8 +44,10 @@ const runLabels = {
 };
 
 const importLabels = {
+  uploading: "Guardando archivo Excel",
   queued: "Datos en espera de preparación",
   processing: "Preparando datos",
+  cleaning: "Finalizando la preparación de los datos",
   published: "Datos disponibles en el análisis",
   failed: "No se pudieron cargar los datos",
   quarantined: "Reporte pendiente de revisión",
@@ -63,6 +73,108 @@ const cloudLabels = {
   stopped: "Servicio de descarga detenido",
   stopping: "Deteniendo servicio de descarga",
 };
+
+const statusStyles = {
+  success: {
+    Icon: CircleCheck,
+    className:
+      "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200",
+  },
+  progress: {
+    Icon: LoaderCircle,
+    className:
+      "border-blue-200 bg-blue-50 text-blue-800 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-200",
+  },
+  queued: {
+    Icon: Clock3,
+    className:
+      "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200",
+  },
+  warning: {
+    Icon: TriangleAlert,
+    className:
+      "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200",
+  },
+  error: {
+    Icon: CircleX,
+    className:
+      "border-red-200 bg-red-50 text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200",
+  },
+  neutral: {
+    Icon: CircleMinus,
+    className: "border-border bg-muted text-muted-foreground",
+  },
+};
+
+const runIndicators = {
+  queued: ["En cola", "queued"],
+  running: ["Descargando reporte", "progress"],
+  completed: ["Descarga completada", "neutral"],
+  failed: ["Error de descarga", "error"],
+  uncertain: ["Solicitud por confirmar", "warning"],
+  cancelled: ["Cancelada", "neutral"],
+};
+
+const importIndicators = {
+  uploading: ["Guardando reporte", "progress"],
+  queued: ["Datos en cola", "queued"],
+  processing: ["Preparando datos", "progress"],
+  cleaning: ["Finalizando", "progress"],
+  published: ["Listo para analizar", "success"],
+  failed: ["Error al preparar datos", "error"],
+  quarantined: ["Requiere revisión", "warning"],
+  conflict: ["Correcciones por revisar", "warning"],
+  superseded: ["Actualizado posteriormente", "neutral"],
+};
+
+function RunStatus({ item }) {
+  const useImportStatus =
+    item.importStatus &&
+    (["published", "superseded"].includes(item.importStatus) ||
+      !["failed", "uncertain", "cancelled"].includes(item.status));
+  const [label, tone] =
+    (useImportStatus
+      ? importIndicators[item.importStatus]
+      : runIndicators[item.status]) || ["Estado por confirmar", "neutral"];
+  const { Icon, className } = statusStyles[tone];
+  const description = useImportStatus
+    ? importLabels[item.importStatus] || item.importStatus
+    : runLabels[item.status] || item.status;
+  return (
+    <div className="grid justify-items-start gap-1.5 whitespace-normal">
+      <Badge variant="outline" className={`gap-1.5 px-2.5 py-1 ${className}`}>
+        <Icon
+          aria-hidden="true"
+          className={
+            tone === "progress"
+              ? "animate-spin motion-reduce:animate-none"
+              : undefined
+          }
+        />
+        {label}
+      </Badge>
+      {description !== label && (
+        <p className="text-sm text-muted-foreground">{description}</p>
+      )}
+      {item.completedAt && (
+        <p className="text-xs text-muted-foreground">
+          Finalizó: {dateTime(item.completedAt)}
+        </p>
+      )}
+      {item.cloudStatus && (
+        <details className="text-xs text-muted-foreground">
+          <summary className="cursor-pointer rounded-sm focus-visible:outline-2 focus-visible:outline-ring">
+            Detalles de descarga
+          </summary>
+          <div className="mt-1 grid gap-1">
+            <p>{runLabels[item.status] || item.status}</p>
+            <p>{cloudLabels[item.cloudStatus] || item.cloudStatus}</p>
+          </div>
+        </details>
+      )}
+    </div>
+  );
+}
 
 function previousMonth() {
   const [year, month] = businessDay().split("-").map(Number);
@@ -411,7 +523,7 @@ function Schedule({ connection, busy, submit }) {
   );
 }
 
-function ManualRun({ busy, submit }) {
+function ManualRun({ busy, submitting, activeRun, message, error, submit }) {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [validation, setValidation] = useState("");
@@ -422,6 +534,7 @@ function ManualRun({ busy, submit }) {
       className="grid gap-4 sm:grid-cols-2"
       onSubmit={(event) => {
         event.preventDefault();
+        if (busy) return;
         setValidation("");
         if (
           Boolean(from) !== Boolean(to) ||
@@ -490,9 +603,37 @@ function ManualRun({ busy, submit }) {
           {validation}
         </p>
       )}
-      <Button variant="outline" className="justify-self-start" disabled={busy}>
-        Actualizar ahora
+      <Button className="justify-self-start" disabled={busy}>
+        {submitting
+          ? "Encolando reporte…"
+          : activeRun?.status === "queued"
+            ? "Reporte en cola"
+            : activeRun
+              ? "Actualización en curso…"
+              : "Actualizar ahora"}
       </Button>
+      {(submitting || activeRun || message) && (
+        <Alert className="cloud-notice sm:col-span-2" role="status">
+          <AlertDescription>
+            {submitting
+              ? "Solicitando la actualización…"
+              : activeRun
+                ? `Reporte del ${activeRun.from} al ${activeRun.to}: ${
+                    activeRun.status === "queued"
+                      ? "en cola, esperando iniciar."
+                      : activeRun.status === "completed"
+                        ? "descargado; preparando los datos."
+                        : "actualización en curso."
+                  } Puedes seguir su avance en «Últimas actualizaciones».`
+                : message}
+          </AlertDescription>
+        </Alert>
+      )}
+      {error && (
+        <Alert variant="destructive" className="cloud-error sm:col-span-2">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
     </form>
   );
 }
@@ -619,10 +760,20 @@ export default function VendtyConnection({ businessId }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [feedbackTarget, setFeedbackTarget] = useState("connection");
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
+  const activeRun = connection?.runs?.find(
+    (item) =>
+      ["queued", "running"].includes(item.status) ||
+      (item.status === "completed" &&
+        ["uploading", "queued", "processing", "cleaning"].includes(
+          item.importStatus,
+        )),
+  );
 
-  async function run(operation, success) {
+  async function run(operation, success, target = "connection") {
     setBusy(true);
+    setFeedbackTarget(target);
     setMessage("");
     setError("");
     try {
@@ -754,11 +905,16 @@ export default function VendtyConnection({ businessId }) {
                 Actualizar un período ahora
               </h3>
               <ManualRun
-                busy={busy}
+                busy={busy || Boolean(activeRun)}
+                submitting={busy && feedbackTarget === "manual"}
+                activeRun={activeRun}
+                message={feedbackTarget === "manual" ? message : ""}
+                error={feedbackTarget === "manual" ? error : ""}
                 submit={(range) =>
                   run(
                     () => runNow({ businessId, ...range }),
-                    "Actualización solicitada. Puedes seguir su avance en «Últimas actualizaciones».",
+                    "Reporte encolado correctamente. Puedes seguir su avance en «Últimas actualizaciones».",
+                    "manual",
                   )
                 }
               />
@@ -823,22 +979,7 @@ export default function VendtyConnection({ businessId }) {
                       {item.from} — {item.to}
                     </TableCell>
                     <TableCell>
-                      <span>{runLabels[item.status] || item.status}</span>
-                      {item.importStatus && (
-                        <p className="text-muted-foreground">
-                          {importLabels[item.importStatus] || item.importStatus}
-                        </p>
-                      )}
-                      {item.cloudStatus && (
-                        <p className="text-muted-foreground">
-                          {cloudLabels[item.cloudStatus] || item.cloudStatus}
-                        </p>
-                      )}
-                      {item.completedAt && (
-                        <p className="text-muted-foreground">
-                          {dateTime(item.completedAt)}
-                        </p>
-                      )}
+                      <RunStatus item={item} />
                       {item.error && (
                         <p className="max-w-lg whitespace-normal text-destructive">
                           {item.error}
@@ -876,12 +1017,12 @@ export default function VendtyConnection({ businessId }) {
             </Table>
           </section>
         )}
-        {message && (
+        {message && feedbackTarget !== "manual" && (
           <Alert className="cloud-notice" role="status">
             <AlertDescription>{message}</AlertDescription>
           </Alert>
         )}
-        {error && (
+        {error && feedbackTarget !== "manual" && (
           <Alert variant="destructive" className="cloud-error">
             <AlertDescription>{error}</AlertDescription>
           </Alert>
@@ -895,7 +1036,7 @@ export default function VendtyConnection({ businessId }) {
                 datos ya disponibles se conservarán.
               </p>
               <Button
-                variant="outline"
+                variant="destructive"
                 disabled={busy}
                 onClick={async () => {
                   if (
@@ -910,7 +1051,7 @@ export default function VendtyConnection({ businessId }) {
                 Confirmar desconexión
               </Button>
               <Button
-                variant="outline"
+                variant="secondary"
                 disabled={busy}
                 onClick={() => setConfirmDisconnect(false)}
               >
@@ -919,7 +1060,7 @@ export default function VendtyConnection({ businessId }) {
             </div>
           ) : (
             <Button
-              variant="outline"
+              variant="destructive-outline"
               className="justify-self-start"
               disabled={busy}
               onClick={() => setConfirmDisconnect(true)}

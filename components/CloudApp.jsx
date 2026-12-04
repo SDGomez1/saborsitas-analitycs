@@ -5,6 +5,14 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Card } from "@/components/ui/card";
 import {
+  Sheet,
+  SheetTrigger,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetDescription,
+} from "@/components/ui/sheet";
+import {
   Table as UITable,
   TableRow,
   TableCell,
@@ -32,7 +40,6 @@ import RestaurantOverview, {
   BasketInsight,
 } from "./RestaurantOverview.jsx";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import {
   ChartNoAxesCombined,
   ChartColumn,
@@ -46,6 +53,8 @@ import {
   Info,
   TriangleAlert,
   FileSpreadsheet,
+  SlidersHorizontal,
+  Menu,
 } from "lucide-react";
 
 const integer = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 2 });
@@ -64,7 +73,6 @@ const statuses = {
   quarantined: "Requiere revisión",
   conflict: "Facturas con cambios por revisar",
   superseded: "Reemplazado",
-  cleaning: "Preparando reintento",
 };
 const gmailStatuses = {
   connected: "Conectado",
@@ -87,6 +95,32 @@ const viewIcons = {
   invoices: ReceiptText,
   imports: Files,
   connections: Plug,
+};
+const viewHeadings = {
+  summary: [
+    "Tu negocio, de un vistazo",
+    "Entiende qué deja la venta y dónde poner la atención.",
+  ],
+  products: [
+    "Tus productos",
+    "Explora qué se vende y cuánto aporta cada producto.",
+  ],
+  baskets: [
+    "Compras conjuntas",
+    "Descubre qué productos aparecen juntos en las facturas.",
+  ],
+  invoices: [
+    "Tus facturas",
+    "Consulta el detalle de las ventas del período seleccionado.",
+  ],
+  imports: [
+    "Tus reportes",
+    "Sube tus archivos de ventas, revisa su estado y descarga los originales.",
+  ],
+  connections: [
+    "Conexiones y actualizaciones",
+    "Conecta Vendty o Gmail para mantener tus ventas al día.",
+  ],
 };
 
 function margin(profit, net) {
@@ -321,10 +355,34 @@ function CreateBusiness() {
   );
 }
 
+function WorkspaceNavigation({ view, onSelect }) {
+  return (
+    <nav className="cloud-navigation" aria-label="Secciones del negocio">
+      {views.map(([key, label]) => {
+        const Icon = viewIcons[key];
+        return (
+          <Button
+            key={key}
+            variant="ghost"
+            aria-current={view === key ? "page" : undefined}
+            aria-controls="workspace-content"
+            onClick={() => onSelect(key)}
+          >
+            <Icon aria-hidden="true" />
+            {label}
+          </Button>
+        );
+      })}
+    </nav>
+  );
+}
+
 function Workspace({ business, settings }) {
   const { signOut } = useAuthActions();
   const localAccess = useQuery(api.settings.localReportAccess, {});
   const [view, setView] = useState("summary");
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const focusAfterMenu = useRef(false);
   const [productFocus, setProductFocus] = useState("");
   const focusResults = useRef(false);
   const [range, setRange] = useState({ from: "", to: "" });
@@ -346,10 +404,26 @@ function Workspace({ business, settings }) {
   const analytical = ["summary", "products", "baskets", "invoices"].includes(
     view,
   );
+  const activeFilters = [
+    selection.hour && `${selection.hour}:00–${selection.hour}:59`,
+    selection.warehouse && `Almacén: ${selection.warehouse}`,
+    selection.payment && `Pago: ${selection.payment}`,
+    selection.scope === "external" && "Sin consumo de empleados",
+    selection.scope === "internal" && "Solo consumo de empleados",
+  ].filter(Boolean);
   const dashboard = useQuery(
     api.analytics.dashboard,
     hasRange && analytical ? { businessId: business._id, ...filters } : "skip",
   );
+  useEffect(() => {
+    const desktop = window.matchMedia("(min-width: 1051px)");
+    const closeMenu = () => {
+      focusAfterMenu.current = desktop.matches;
+      setMobileMenuOpen(false);
+    };
+    desktop.addEventListener("change", closeMenu);
+    return () => desktop.removeEventListener("change", closeMenu);
+  }, []);
   useEffect(() => {
     if (focusResults.current && dashboard !== undefined) {
       document
@@ -401,77 +475,111 @@ function Workspace({ business, settings }) {
       setError("No se pudo cerrar la sesión. Inténtalo de nuevo.");
     }
   }
+  const selectView = (key) => {
+    setView(key);
+    setProductFocus("");
+    if (mobileMenuOpen) {
+      focusAfterMenu.current = true;
+      setMobileMenuOpen(false);
+    }
+  };
   return (
     <div className="cloud-app">
       <a className="cloud-skip-link" href="#workspace-content">
         Ir al contenido
       </a>
       <header className="cloud-topbar">
-        <a className="cloud-brand" href="/">
-          <span className="cloud-brand-mark" aria-hidden="true">
-            <ChartNoAxesCombined className="size-6" />
-          </span>
-          <span>
-            Sabrositas<small>Análisis de ventas</small>
-          </span>
-        </a>
+        <div className="cloud-brand-group">
+          <Sheet
+            open={mobileMenuOpen}
+            onOpenChange={(open) => {
+              if (open) focusAfterMenu.current = false;
+              setMobileMenuOpen(open);
+            }}
+          >
+            <SheetTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="cloud-menu-toggle"
+                aria-label="Abrir menú"
+              >
+                <Menu aria-hidden="true" />
+              </Button>
+            </SheetTrigger>
+            <SheetContent
+              side="left"
+              className="cloud-mobile-menu"
+              onCloseAutoFocus={(event) => {
+                if (focusAfterMenu.current) {
+                  event.preventDefault();
+                  focusAfterMenu.current = false;
+                  document.getElementById("workspace-content")?.focus();
+                }
+              }}
+            >
+              <SheetHeader>
+                <SheetTitle>{business.name}</SheetTitle>
+                <SheetDescription>Secciones de tu negocio</SheetDescription>
+              </SheetHeader>
+              <WorkspaceNavigation view={view} onSelect={selectView} />
+            </SheetContent>
+          </Sheet>
+          <a className="cloud-brand" href="/">
+            <span className="cloud-brand-mark" aria-hidden="true">
+              <ChartNoAxesCombined className="size-6" />
+            </span>
+            <span>
+              Sabrositas<small>Análisis de ventas</small>
+            </span>
+          </a>
+        </div>
         <div className="cloud-account">
           <span>{business.name}</span>
-          <Button variant="outline" onClick={logout}>
+          <Button
+            variant="outline"
+            className="cloud-logout"
+            aria-label="Cerrar sesión"
+            onClick={logout}
+          >
             <LogOut aria-hidden="true" />
-            Cerrar sesión
+            <span>Cerrar sesión</span>
           </Button>
         </div>
       </header>
-      <main className="cloud-shell" id="workspace-content" tabIndex={-1}>
-        <div className="cloud-title-row">
-          <div>
-            <span className="cloud-eyebrow">TU NEGOCIO, EN PERSPECTIVA</span>
-            <h1>
-              {view === "imports"
-                ? "Tus reportes"
-                : view === "connections"
-                  ? "Conexiones y actualizaciones"
-                  : "Tu negocio, de un vistazo"}
-            </h1>
-            <p>
-              {view === "imports"
-                ? "Sube tus archivos de ventas, revisa su estado y descarga los originales."
-                : view === "connections"
-                  ? "Conecta Vendty o Gmail para traer tus reportes y mantener tus ventas al día."
-                  : "Entiende qué deja la venta y dónde poner la atención."}
-            </p>
+      <div className="cloud-workspace">
+        <aside className="cloud-sidebar">
+          <div className="cloud-workspace-name">
+            <span className="cloud-eyebrow">TU ESPACIO</span>
+            <strong>{business.name}</strong>
           </div>
-          <Button
-            variant="default"
-            className="cloud-primary"
-            onClick={() => setView("imports")}
-          >
-            <Upload aria-hidden="true" />
-            Importar reporte
-          </Button>
-        </div>
-        <Tabs
-          value={view}
-          onValueChange={(value) => {
-            setView(value);
-            setProductFocus("");
-          }}
+          <WorkspaceNavigation view={view} onSelect={selectView} />
+          <p className="cloud-sidebar-note">
+            Tus ventas, reportes y conexiones en un solo lugar.
+          </p>
+        </aside>
+        <main
+          className="cloud-shell cloud-workspace-main"
+          id="workspace-content"
+          tabIndex={-1}
         >
-          <div className="cloud-navigation">
-            <TabsList aria-label="Secciones del negocio">
-              {views.map(([key, label]) => {
-                const Icon = viewIcons[key];
-                return (
-                  <TabsTrigger key={key} value={key}>
-                    <Icon aria-hidden="true" />
-                    {label}
-                  </TabsTrigger>
-                );
-              })}
-            </TabsList>
+          <div className="cloud-title-row">
+            <div>
+              <span className="cloud-eyebrow">ANÁLISIS DE VENTAS</span>
+              <h1>{viewHeadings[view][0]}</h1>
+              <p>{viewHeadings[view][1]}</p>
+            </div>
+            <Button
+              variant="default"
+              className="cloud-primary"
+              onClick={() => setView("imports")}
+            >
+              <Upload aria-hidden="true" />
+              Importar reporte
+            </Button>
           </div>
-          <TabsContent value={view}>
+          <div className="cloud-workspace-content">
             {error && <Notice kind="error">{error}</Notice>}
             {analytical && (
               <>
@@ -479,126 +587,169 @@ function Workspace({ business, settings }) {
                   className="cloud-card cloud-filters"
                   aria-label="Filtros del análisis"
                 >
-                  <div
-                    className="restaurant-presets"
-                    aria-label="Períodos rápidos"
-                  >
-                    <span>Período a revisar</span>
-                    <Button
-                      variant="outline"
-                      disabled={!business.to}
-                      onClick={() => recentDays(7)}
+                  <div className="cloud-period-controls">
+                    <Label>
+                      Desde
+                      <Input
+                        type="date"
+                        value={filters.from}
+                        onChange={(e) => changeRange("from", e.target.value)}
+                        max={business.to || undefined}
+                      />
+                    </Label>
+                    <Label>
+                      Hasta
+                      <Input
+                        type="date"
+                        value={filters.to}
+                        onChange={(e) => changeRange("to", e.target.value)}
+                        max={business.to || undefined}
+                      />
+                    </Label>
+                    <div
+                      className="cloud-period-shortcuts"
+                      role="group"
+                      aria-label="Períodos rápidos"
                     >
-                      Últimos 7 días del reporte
-                    </Button>
-                    <Button
-                      variant="outline"
-                      disabled={!business.to}
-                      onClick={() => recentDays(30)}
-                    >
-                      Últimos 30 días del reporte
-                    </Button>
-                    <span>
-                      Hasta el último registro disponible, no hasta hoy.
-                    </span>
+                      <Button
+                        variant="outline"
+                        disabled={!business.to}
+                        onClick={() => recentDays(7)}
+                      >
+                        Últimos 7 días
+                      </Button>
+                      <Button
+                        variant="outline"
+                        disabled={!business.to}
+                        onClick={() => recentDays(30)}
+                      >
+                        Últimos 30 días
+                      </Button>
+                      <span>
+                        Hasta el último registro del reporte, no hasta hoy.
+                      </span>
+                    </div>
                   </div>
-                  <Label>
-                    Desde
-                    <Input
-                      type="date"
-                      value={filters.from}
-                      onChange={(e) => changeRange("from", e.target.value)}
-                      max={business.to || undefined}
-                    />
-                  </Label>
-                  <Label>
-                    Hasta
-                    <Input
-                      type="date"
-                      value={filters.to}
-                      onChange={(e) => changeRange("to", e.target.value)}
-                      max={business.to || undefined}
-                    />
-                  </Label>
-                  <Label>
-                    Hora
-                    <NativeSelect
-                      value={selection.hour}
-                      onChange={(e) =>
-                        setSelection({ ...selection, hour: e.target.value })
-                      }
-                    >
-                      <option value="">Todas las horas</option>
-                      {Array.from({ length: 24 }, (_, i) =>
-                        String(i).padStart(2, "0"),
-                      ).map((hour) => (
-                        <option key={hour} value={hour}>
-                          {hour}:00–{hour}:59
-                        </option>
-                      ))}
-                    </NativeSelect>
-                  </Label>
-                  <Label>
-                    Almacén
-                    <NativeSelect
-                      value={selection.warehouse}
-                      onChange={(e) =>
-                        setSelection({
-                          ...selection,
-                          warehouse: e.target.value,
-                        })
-                      }
-                    >
-                      <option value="">Todos</option>
-                      {[
-                        ...new Set(
-                          [
-                            ...(dashboard?.warehouses ?? []),
-                            selection.warehouse,
-                          ].filter(Boolean),
-                        ),
-                      ].map((name) => (
-                        <option key={name}>{name}</option>
-                      ))}
-                    </NativeSelect>
-                  </Label>
-                  <Label>
-                    Pago
-                    <NativeSelect
-                      value={selection.payment}
-                      onChange={(e) =>
-                        setSelection({ ...selection, payment: e.target.value })
-                      }
-                    >
-                      <option value="">Todos los tipos de pago</option>
-                      {[
-                        ...new Set(
-                          [
-                            ...(dashboard?.paymentsOptions ?? []),
-                            selection.payment,
-                          ].filter(Boolean),
-                        ),
-                      ].map((name) => (
-                        <option key={name}>{name}</option>
-                      ))}
-                    </NativeSelect>
-                  </Label>
-                  <Label>
-                    Consumo de empleados
-                    <NativeSelect
-                      value={selection.scope}
-                      onChange={(e) =>
-                        setSelection({ ...selection, scope: e.target.value })
-                      }
-                    >
-                      <option value="all">Incluir todo</option>
-                      <option value="external">Excluir consumo</option>
-                      <option value="internal">Solo consumo</option>
-                    </NativeSelect>
-                  </Label>
-                  <Button variant="outline" onClick={resetFilters}>
-                    Quitar filtros
-                  </Button>
+                  <details className="cloud-more-filters">
+                    <summary>
+                      <SlidersHorizontal aria-hidden="true" />
+                      Más filtros
+                      {activeFilters.length > 0 && (
+                        <Badge variant="secondary">
+                          {activeFilters.length} activos
+                        </Badge>
+                      )}
+                    </summary>
+                    <div className="cloud-filter-fields">
+                      <Label>
+                        <span id="analysis-hour-label">Hora</span>
+                        <NativeSelect
+                          aria-labelledby="analysis-hour-label"
+                          value={selection.hour}
+                          onChange={(e) =>
+                            setSelection({ ...selection, hour: e.target.value })
+                          }
+                        >
+                          <option value="">Todas las horas</option>
+                          {Array.from({ length: 24 }, (_, i) =>
+                            String(i).padStart(2, "0"),
+                          ).map((hour) => (
+                            <option key={hour} value={hour}>
+                              {hour}:00–{hour}:59
+                            </option>
+                          ))}
+                        </NativeSelect>
+                      </Label>
+                      <Label>
+                        <span id="analysis-warehouse-label">Almacén</span>
+                        <NativeSelect
+                          aria-labelledby="analysis-warehouse-label"
+                          value={selection.warehouse}
+                          onChange={(e) =>
+                            setSelection({
+                              ...selection,
+                              warehouse: e.target.value,
+                            })
+                          }
+                        >
+                          <option value="">Todos</option>
+                          {[
+                            ...new Set(
+                              [
+                                ...(dashboard?.warehouses ?? []),
+                                selection.warehouse,
+                              ].filter(Boolean),
+                            ),
+                          ].map((name) => (
+                            <option key={name}>{name}</option>
+                          ))}
+                        </NativeSelect>
+                      </Label>
+                      <Label>
+                        <span id="analysis-payment-label">Pago</span>
+                        <NativeSelect
+                          aria-labelledby="analysis-payment-label"
+                          value={selection.payment}
+                          onChange={(e) =>
+                            setSelection({
+                              ...selection,
+                              payment: e.target.value,
+                            })
+                          }
+                        >
+                          <option value="">Todos los tipos de pago</option>
+                          {[
+                            ...new Set(
+                              [
+                                ...(dashboard?.paymentsOptions ?? []),
+                                selection.payment,
+                              ].filter(Boolean),
+                            ),
+                          ].map((name) => (
+                            <option key={name}>{name}</option>
+                          ))}
+                        </NativeSelect>
+                      </Label>
+                      <Label>
+                        <span id="analysis-scope-label">
+                          Consumo de empleados
+                        </span>
+                        <NativeSelect
+                          aria-labelledby="analysis-scope-label"
+                          value={selection.scope}
+                          onChange={(e) =>
+                            setSelection({
+                              ...selection,
+                              scope: e.target.value,
+                            })
+                          }
+                        >
+                          <option value="all">Incluir todo</option>
+                          <option value="external">Excluir consumo</option>
+                          <option value="internal">Solo consumo</option>
+                        </NativeSelect>
+                      </Label>
+                    </div>
+                  </details>
+                  <div className="cloud-filter-summary">
+                    <div aria-label="Filtros aplicados">
+                      {activeFilters.length ? (
+                        activeFilters.map((label) => (
+                          <Badge variant="outline" key={label}>
+                            {label}
+                          </Badge>
+                        ))
+                      ) : (
+                        <span>
+                          Todos los almacenes y pagos · Incluye consumo de
+                          empleados
+                        </span>
+                      )}
+                    </div>
+                    <Button variant="ghost" size="sm" onClick={resetFilters}>
+                      Quitar filtros
+                    </Button>
+                  </div>
                 </Card>
                 <p
                   className="sr-only"
@@ -650,7 +801,7 @@ function Workspace({ business, settings }) {
                         Pesos colombianos · Datos de los reportes disponibles
                       </span>
                     </div>
-                    <RestaurantMetrics data={dashboard} />
+                    <RestaurantMetrics data={dashboard} view={view} />
                     {view === "summary" && (
                       <RestaurantOverview
                         data={dashboard}
@@ -695,16 +846,18 @@ function Workspace({ business, settings }) {
             {view === "connections" && (
               <Connections businessId={business._id} settings={settings} />
             )}
-          </TabsContent>
-        </Tabs>
-        <footer className="cloud-footer">
-          <span>
-            {business.name} · {business.timezone || "America/Bogota"} · Acceso
-            privado
-          </span>
-          {localAccess && <a href="/local">Ver reporte local de referencia</a>}
-        </footer>
-      </main>
+          </div>
+          <footer className="cloud-footer">
+            <span>
+              {business.name} · {business.timezone || "America/Bogota"} · Acceso
+              privado
+            </span>
+            {localAccess && (
+              <a href="/local">Ver reporte local de referencia</a>
+            )}
+          </footer>
+        </main>
+      </div>
     </div>
   );
 }
@@ -1310,8 +1463,7 @@ function Imports({ businessId, settings }) {
                     </p>
                     <div>
                       <Button
-                        variant="default"
-                        className="cloud-primary"
+                        variant="destructive"
                         disabled={Boolean(busy)}
                         onClick={() =>
                           run(file._id, async () => {
@@ -1323,7 +1475,7 @@ function Imports({ businessId, settings }) {
                         Confirmar reemplazo
                       </Button>
                       <Button
-                        variant="outline"
+                        variant="secondary"
                         disabled={Boolean(busy)}
                         onClick={() => setConfirm("")}
                       >
@@ -1452,7 +1604,7 @@ function Connections({ businessId, settings }) {
                   Renovar conexión
                 </Button>
                 <Button
-                  variant="outline"
+                  variant="destructive-outline"
                   disabled={busy}
                   onClick={() => setConfirm(true)}
                 >
@@ -1467,7 +1619,7 @@ function Connections({ businessId, settings }) {
                     importados se conservarán.
                   </p>
                   <Button
-                    variant="outline"
+                    variant="destructive"
                     disabled={busy}
                     onClick={() =>
                       run(async () => {
@@ -1479,7 +1631,7 @@ function Connections({ businessId, settings }) {
                     Confirmar desconexión
                   </Button>
                   <Button
-                    variant="outline"
+                    variant="secondary"
                     disabled={busy}
                     onClick={() => setConfirm(false)}
                   >
