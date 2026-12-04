@@ -1,0 +1,10 @@
+**
+!infra/
+!infra/worker/
+!infra/worker/Dockerfile
+!infra/worker/package.json
+!infra/worker/package-lock.json
+!lib/
+!lib/vendty-browser.mjs
+!scripts/
+!scripts/vendty-worker.mjs

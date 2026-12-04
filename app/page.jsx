@@ -1,16 +1,18 @@
-import {readFile} from 'node:fs/promises';
-import path from 'node:path';
-import {connection} from 'next/server';
-import Dashboard from '../components/Dashboard.jsx';
+import { Card } from "@/components/ui/card";
+import CloudApp from "../components/CloudApp.jsx";
 
-export default async function Page() {
-  await connection();
-  let contents;
-  try {
-    contents=await readFile(path.join(process.cwd(),'data','transactions.json'),'utf8');
-  } catch(error) {
-    if(error.code!=='ENOENT') throw error;
-    return <main><header><h1>No hay un reporte cargado</h1><p>Importa el reporte de transacciones local y vuelve a cargar esta página.</p></header></main>;
-  }
-  return <Dashboard data={JSON.parse(contents)}/>;
+export default function Page() {
+  if (!process.env.NEXT_PUBLIC_CONVEX_URL)
+    return (
+      <main className="cloud-shell">
+        <Card className="cloud-card cloud-empty">
+          <h1>Conecta tu espacio de trabajo</h1>
+          <p>
+            La conexión del servicio todavía no está configurada. Completa la
+            configuración para comenzar.
+          </p>
+        </Card>
+      </main>
+    );
+  return <CloudApp />;
 }

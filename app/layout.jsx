@@ -1,10 +1,18 @@
-import './globals.css';
+import "./theme.css";
+import "./globals.css";
+import "./cloud.css";
+import { nextAuth } from "../lib/auth-nextjs.js";
 
 export const metadata = {
-  title: 'Sabrositas | Ventas y margen bruto',
-  description: 'Análisis de ventas, productos y margen bruto a partir del reporte de transacciones.'
+  title: "Sabrositas | Inteligencia de negocio",
+  description: "Reportes conectados, ventas y margen bruto en un solo lugar.",
 };
 
-export default function RootLayout({children}) {
-  return <html lang="es"><body>{children}</body></html>;
+export default function RootLayout({ children }) {
+  const Provider = nextAuth?.ConvexAuthNextjsServerProvider;
+  return (
+    <html lang="es">
+      <body>{Provider ? <Provider>{children}</Provider> : children}</body>
+    </html>
+  );
 }

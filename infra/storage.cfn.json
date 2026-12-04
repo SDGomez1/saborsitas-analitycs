@@ -1,0 +1,403 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Parameters": {
+    "AppOrigin": {
+      "Type": "String",
+      "Default": "http://127.0.0.1:3000",
+      "AllowedPattern": "https?://[^/]+",
+      "Description": "Exact application origin allowed to upload files"
+    },
+    "CloudFrontPublicKey": {
+      "Type": "String",
+      "Description": "PEM RSA public key corresponding to the backend signing private key"
+    },
+    "StoragePrefix": {
+      "Type": "String",
+      "Default": "dev/",
+      "AllowedPattern": "[A-Za-z0-9_-]+/",
+      "Description": "Environment prefix ending in a slash"
+    }
+  },
+  "Resources": {
+    "ReportsBucket": {
+      "Type": "AWS::S3::Bucket",
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain",
+      "Properties": {
+        "OwnershipControls": {
+          "Rules": [
+            {
+              "ObjectOwnership": "BucketOwnerEnforced"
+            }
+          ]
+        },
+        "PublicAccessBlockConfiguration": {
+          "BlockPublicAcls": true,
+          "BlockPublicPolicy": true,
+          "IgnorePublicAcls": true,
+          "RestrictPublicBuckets": true
+        },
+        "VersioningConfiguration": {
+          "Status": "Enabled"
+        },
+        "BucketEncryption": {
+          "ServerSideEncryptionConfiguration": [
+            {
+              "ServerSideEncryptionByDefault": {
+                "SSEAlgorithm": "AES256"
+              }
+            }
+          ]
+        },
+        "CorsConfiguration": {
+          "CorsRules": [
+            {
+              "AllowedOrigins": [
+                {
+                  "Ref": "AppOrigin"
+                }
+              ],
+              "AllowedMethods": [
+                "POST",
+                "GET",
+                "HEAD"
+              ],
+              "AllowedHeaders": [
+                "*"
+              ],
+              "ExposedHeaders": [
+                "ETag",
+                "x-amz-version-id"
+              ],
+              "MaxAge": 300
+            }
+          ]
+        },
+        "LifecycleConfiguration": {
+          "Rules": [
+            {
+              "Id": "CleanIncomingUploads",
+              "Status": "Enabled",
+              "Prefix": {
+                "Fn::Sub": "${StoragePrefix}incoming/"
+              },
+              "ExpirationInDays": 2,
+              "NoncurrentVersionExpiration": {
+                "NoncurrentDays": 2
+              },
+              "AbortIncompleteMultipartUpload": {
+                "DaysAfterInitiation": 1
+              }
+            }
+          ]
+        }
+      }
+    },
+    "ReportOriginAccess": {
+      "Type": "AWS::CloudFront::OriginAccessControl",
+      "Properties": {
+        "OriginAccessControlConfig": {
+          "Name": {
+            "Fn::Sub": "${AWS::StackName}-reports"
+          },
+          "OriginAccessControlOriginType": "s3",
+          "SigningBehavior": "always",
+          "SigningProtocol": "sigv4"
+        }
+      }
+    },
+    "DownloadPublicKey": {
+      "Type": "AWS::CloudFront::PublicKey",
+      "Properties": {
+        "PublicKeyConfig": {
+          "CallerReference": {
+            "Fn::Sub": "${AWS::StackName}-downloads"
+          },
+          "Name": {
+            "Fn::Sub": "${AWS::StackName}-downloads"
+          },
+          "EncodedKey": {
+            "Ref": "CloudFrontPublicKey"
+          }
+        }
+      }
+    },
+    "DownloadKeys": {
+      "Type": "AWS::CloudFront::KeyGroup",
+      "Properties": {
+        "KeyGroupConfig": {
+          "Name": {
+            "Fn::Sub": "${AWS::StackName}-downloads"
+          },
+          "Items": [
+            {
+              "Ref": "DownloadPublicKey"
+            }
+          ]
+        }
+      }
+    },
+    "ReportsDistribution": {
+      "Type": "AWS::CloudFront::Distribution",
+      "Properties": {
+        "DistributionConfig": {
+          "Enabled": true,
+          "PriceClass": "PriceClass_All",
+          "HttpVersion": "http2and3",
+          "IPV6Enabled": true,
+          "Origins": [
+            {
+              "Id": "ReportsS3",
+              "DomainName": {
+                "Fn::GetAtt": [
+                  "ReportsBucket",
+                  "RegionalDomainName"
+                ]
+              },
+              "OriginAccessControlId": {
+                "Ref": "ReportOriginAccess"
+              },
+              "S3OriginConfig": {
+                "OriginAccessIdentity": ""
+              }
+            }
+          ],
+          "DefaultCacheBehavior": {
+            "TargetOriginId": "ReportsS3",
+            "ViewerProtocolPolicy": "https-only",
+            "AllowedMethods": [
+              "GET",
+              "HEAD"
+            ],
+            "CachedMethods": [
+              "GET",
+              "HEAD"
+            ],
+            "Compress": true,
+            "CachePolicyId": "658327ea-f89d-4fab-a63d-7e88639e58f6",
+            "ResponseHeadersPolicyId": "67f7725c-6f97-4210-82d7-5512b31e9d03",
+            "TrustedKeyGroups": [
+              {
+                "Ref": "DownloadKeys"
+              }
+            ]
+          },
+          "ViewerCertificate": {
+            "CloudFrontDefaultCertificate": true
+          },
+          "WebACLId": {
+            "Fn::GetAtt": [
+              "ReportsWebACL",
+              "Arn"
+            ]
+          }
+        }
+      }
+    },
+    "ReportsBucketPolicy": {
+      "Type": "AWS::S3::BucketPolicy",
+      "Properties": {
+        "Bucket": {
+          "Ref": "ReportsBucket"
+        },
+        "PolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "DenyInsecureTransport",
+              "Effect": "Deny",
+              "Principal": "*",
+              "Action": "s3:*",
+              "Resource": [
+                {
+                  "Fn::GetAtt": [
+                    "ReportsBucket",
+                    "Arn"
+                  ]
+                },
+                {
+                  "Fn::Sub": "${ReportsBucket.Arn}/*"
+                }
+              ],
+              "Condition": {
+                "Bool": {
+                  "aws:SecureTransport": "false"
+                }
+              }
+            },
+            {
+              "Sid": "CloudFrontReadReports",
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "cloudfront.amazonaws.com"
+              },
+              "Action": "s3:GetObject",
+              "Resource": {
+                "Fn::Sub": "${ReportsBucket.Arn}/${StoragePrefix}raw/*"
+              },
+              "Condition": {
+                "StringEquals": {
+                  "AWS:SourceArn": {
+                    "Fn::Sub": "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${ReportsDistribution}"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "BackendStoragePolicy": {
+      "Type": "AWS::IAM::ManagedPolicy",
+      "Properties": {
+        "Description": "Attach to the application backend identity; does not create credentials",
+        "PolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": [
+                "s3:GetObject",
+                "s3:GetObjectVersion",
+                "s3:PutObject"
+              ],
+              "Resource": [
+                {
+                  "Fn::Sub": "${ReportsBucket.Arn}/${StoragePrefix}incoming/*"
+                },
+                {
+                  "Fn::Sub": "${ReportsBucket.Arn}/${StoragePrefix}raw/*"
+                },
+                {
+                  "Fn::Sub": "${ReportsBucket.Arn}/${StoragePrefix}snapshots/*"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "ReportsWebACL": {
+      "Type": "AWS::WAFv2::WebACL",
+      "Properties": {
+        "Scope": "CLOUDFRONT",
+        "DefaultAction": {
+          "Allow": {}
+        },
+        "VisibilityConfig": {
+          "SampledRequestsEnabled": false,
+          "CloudWatchMetricsEnabled": false,
+          "MetricName": "vendty-reports"
+        },
+        "Rules": [
+          {
+            "Name": "DownloadRateLimit",
+            "Priority": 0,
+            "Action": {
+              "Block": {}
+            },
+            "Statement": {
+              "RateBasedStatement": {
+                "Limit": 1000,
+                "AggregateKeyType": "IP",
+                "EvaluationWindowSec": 300
+              }
+            },
+            "VisibilityConfig": {
+              "SampledRequestsEnabled": false,
+              "CloudWatchMetricsEnabled": false,
+              "MetricName": "vendty-download-rate"
+            }
+          }
+        ]
+      }
+    },
+    "BackendStorageUser": {
+      "Type": "AWS::IAM::User",
+      "Properties": {
+        "Path": "/vendty-analytics/",
+        "ManagedPolicyArns": [
+          {
+            "Ref": "BackendStoragePolicy"
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "vendty-analytics"
+          },
+          {
+            "Key": "Environment",
+            "Value": "dev"
+          }
+        ]
+      }
+    }
+  },
+  "Outputs": {
+    "S3Bucket": {
+      "Value": {
+        "Ref": "ReportsBucket"
+      }
+    },
+    "AWSRegion": {
+      "Value": {
+        "Ref": "AWS::Region"
+      }
+    },
+    "CloudFrontDomain": {
+      "Value": {
+        "Fn::GetAtt": [
+          "ReportsDistribution",
+          "DomainName"
+        ]
+      }
+    },
+    "CloudFrontKeyPairId": {
+      "Value": {
+        "Ref": "DownloadPublicKey"
+      }
+    },
+    "BackendStoragePolicyArn": {
+      "Value": {
+        "Ref": "BackendStoragePolicy"
+      }
+    },
+    "CloudFrontDistributionId": {
+      "Value": {
+        "Ref": "ReportsDistribution"
+      }
+    },
+    "CloudFrontDistributionArn": {
+      "Value": {
+        "Fn::Sub": "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${ReportsDistribution}"
+      }
+    },
+    "ReportsWebACLArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "ReportsWebACL",
+          "Arn"
+        ]
+      }
+    },
+    "BackendStorageUserName": {
+      "Value": {
+        "Ref": "BackendStorageUser"
+      }
+    },
+    "BackendStorageUserArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "BackendStorageUser",
+          "Arn"
+        ]
+      }
+    },
+    "StoragePrefix": {
+      "Value": {
+        "Ref": "StoragePrefix"
+      }
+    }
+  }
+}

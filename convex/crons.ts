@@ -1,0 +1,9 @@
+import {cronJobs} from 'convex/server';
+import {internal} from './_generated/api';
+
+const crons=cronJobs();
+crons.interval('Sincronizar reportes Gmail',{minutes:15},internal.gmail.syncAll);
+crons.interval('Programar importaciones Vendty',{minutes:5},internal.vendty.tick);
+crons.interval('Ejecutar importaciones Vendty en AWS',{minutes:1},internal.vendtyCloud.tick);
+crons.daily('Limpiar detalle vencido',{hourUTC:8,minuteUTC:17},internal.cleanup.expired);
+export default crons;

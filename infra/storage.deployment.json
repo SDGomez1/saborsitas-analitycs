@@ -1,0 +1,44 @@
+{
+  "accountId": "700335172441",
+  "region": "us-east-1",
+  "stackName": "vendty-analytics-storage",
+  "stackId": "arn:aws:cloudformation:us-east-1:700335172441:stack/vendty-analytics-storage/28b67c60-f01a-11f1-92a5-12ffcc2aeeaf",
+  "outputs": {
+    "StoragePrefix": "dev/",
+    "S3Bucket": "vendty-analytics-storage-reportsbucket-tpvkf6yqcdye",
+    "BackendStorageUserName": "vendty-analytics-storage-BackendStorageUser-SXotYYeJV8Fq",
+    "CloudFrontDistributionId": "E27N5T31J7PNTL",
+    "AWSRegion": "us-east-1",
+    "BackendStorageUserArn": "arn:aws:iam::700335172441:user/vendty-analytics/vendty-analytics-storage-BackendStorageUser-SXotYYeJV8Fq",
+    "CloudFrontDistributionArn": "arn:aws:cloudfront::700335172441:distribution/E27N5T31J7PNTL",
+    "CloudFrontKeyPairId": "KZY1TBBJQPB2E",
+    "BackendStoragePolicyArn": "arn:aws:iam::700335172441:policy/vendty-analytics-storage-BackendStoragePolicy-fHol2lCIYFhm",
+    "CloudFrontDomain": "dl5leskvuwoj6.cloudfront.net",
+    "ReportsWebACLArn": "arn:aws:wafv2:us-east-1:700335172441:global/webacl/ReportsWebACL-T9njS2rTkO5G/dab78d3d-7d43-4536-a32e-63267ca18761"
+  },
+  "pricing": {
+    "requestedTier": "FREE",
+    "subscriptionStatus": "ACTIVE",
+    "subscriptionArn": "arn:aws:pricingplanmanager::700335172441:subscription:sub_3N1TenMvicjNljEt8Lqf2n4MuOF",
+    "monthlyPlanPriceUSD": 0,
+    "activatedAt": "2026-12-04T19:48:04.723443+00:00"
+  },
+  "verification": {
+    "signedDownload": 200,
+    "unsignedDownload": 403,
+    "expiredSignature": 403,
+    "publicS3": 403,
+    "temporaryObjectRemoved": true,
+    "browserUpload": 204,
+    "cors": true,
+    "readVersion": true,
+    "readSnapshot": true,
+    "downloadContent": true,
+    "privateSnapshot": 403,
+    "outsideDevDenied": true,
+    "temporaryObjectsRemoved": true
+  },
+  "applicationCredentialsConfigured": true,
+  "convexDeployment": "dev:doting-stoat-682",
+  "storagePrefix": "dev/"
+}

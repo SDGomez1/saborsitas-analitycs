@@ -1,0 +1,24 @@
+{
+  "accountId": "700335172441",
+  "region": "us-east-1",
+  "stackName": "vendty-analytics-dev-worker",
+  "outputs": {
+    "ClusterArn": "arn:aws:ecs:us-east-1:700335172441:cluster/vendty-analytics-dev-worker",
+    "DispatcherUserName": "vendty-analytics-dev-worker-Dispatcher-NGDr43YsuEIs",
+    "SecurityGroupId": "sg-07352e3b0e2a3d1eb",
+    "RepositoryUri": "700335172441.dkr.ecr.us-east-1.amazonaws.com/vendty-analytics-dev-worker",
+    "LogGroupName": "/vendty-analytics/dev/worker",
+    "SubnetIds": "subnet-084f98d6a2f040642,subnet-06388913195d09d1e",
+    "TaskDefinitionArn": "arn:aws:ecs:us-east-1:700335172441:task-definition/vendty-analytics-dev-worker:2"
+  },
+  "convexDeployment": "dev:doting-stoat-682",
+  "storagePrefix": "dev/",
+  "taskResources": {
+    "vcpu": 1,
+    "memoryMiB": 2048
+  },
+  "logRetentionDays": 7,
+  "workerTokenParameter": "/vendty-analytics/dev/worker-token",
+  "imageTag": "worker-20261204-2",
+  "imageDigest": "sha256:98d4ec1c7db7ec5ae29b6ddedc0d19b26e752658827b5b43a268575e20338448"
+}
