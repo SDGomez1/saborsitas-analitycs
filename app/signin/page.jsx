@@ -7,7 +7,10 @@ export default function SignInPage() {
       <main className="cloud-shell cloud-auth">
         <Card className="cloud-card">
           <h1>Sabrositas</h1>
-          <p>El espacio de trabajo está pendiente de configuración.</p>
+          <p>
+            El acceso aún no está listo. Contacta al administrador del negocio
+            para que lo habilite.
+          </p>
         </Card>
       </main>
     );

@@ -22,27 +22,27 @@ import {
 } from "@/components/ui/table";
 
 const runLabels = {
-  queued: "Esperando al ejecutor",
-  running: "En ejecución",
+  queued: "En espera de iniciar",
+  running: "Obteniendo reporte",
   claimed: "Conectando con Vendty",
   requesting: "Solicitando reporte",
   waiting: "Vendty está preparando el Excel",
-  uploading: "Archivando Excel",
-  importing: "Reporte entregado para importar",
-  completed: "Archivo recibido",
+  uploading: "Guardando archivo Excel",
+  importing: "Archivo recibido; preparando datos",
+  completed: "Descarga completada",
   failed: "Requiere atención",
-  uncertain: "Comprobar solicitud en Vendty",
+  uncertain: "Revisa si el reporte se solicitó en Vendty",
   cancelled: "Cancelada",
 };
 
 const importLabels = {
-  queued: "En cola de importación",
-  processing: "Procesando datos",
-  published: "Publicado en analíticas",
-  failed: "Error de importación",
-  quarantined: "Validación pendiente",
+  queued: "Datos en espera de preparación",
+  processing: "Preparando datos",
+  published: "Datos disponibles en el análisis",
+  failed: "No se pudieron cargar los datos",
+  quarantined: "Reporte pendiente de revisión",
   conflict: "Correcciones por revisar",
-  superseded: "Incluido en una revisión posterior",
+  superseded: "Datos incluidos en una actualización posterior",
 };
 
 const weekdays = [
@@ -55,13 +55,13 @@ const weekdays = [
   "Sábado",
 ];
 const cloudLabels = {
-  launching: "Iniciando ejecutor en AWS",
-  started: "Contenedor iniciado",
-  claimed: "Ejecutor conectado",
-  completed: "Ejecución de AWS finalizada",
-  failed: "No se pudo iniciar el ejecutor",
-  stopped: "Contenedor detenido",
-  stopping: "Deteniendo contenedor",
+  launching: "Preparando servicio de descarga",
+  started: "Servicio de descarga iniciado",
+  claimed: "Servicio de descarga conectado",
+  completed: "Servicio de descarga finalizado",
+  failed: "No se pudo iniciar la descarga automática",
+  stopped: "Servicio de descarga detenido",
+  stopping: "Deteniendo servicio de descarga",
 };
 
 function previousMonth() {
@@ -120,8 +120,9 @@ function Credentials({ email: initialEmail, busy, submit }) {
         />
       </Label>
       <p className="text-muted-foreground sm:col-span-2">
-        Las credenciales se guardan cifradas. La contraseña no vuelve a
-        mostrarse.
+        Usa el correo y la contraseña con los que entras a Vendty. Se guardan
+        protegidos y la contraseña no se vuelve a mostrar. Al guardar, las
+        actualizaciones automáticas quedan pausadas hasta que las actives.
       </p>
       <Button className="justify-self-start" disabled={busy}>
         {busy
@@ -186,7 +187,7 @@ function Schedule({ connection, busy, submit }) {
       }}
     >
       <div className="grid gap-3 rounded-lg border p-4 sm:col-span-3">
-        <p className="font-medium">Ventanas recomendadas</p>
+        <p className="font-medium">Configuración recomendada para empezar</p>
         <div className="flex flex-wrap gap-2">
           <Button
             type="button"
@@ -194,7 +195,7 @@ function Schedule({ connection, busy, submit }) {
             disabled={busy}
             onClick={() => preset("daily")}
           >
-            Diaria · 06:00 · últimos 3 días
+            Cada día · 6:00 a. m. · revisar 3 días
           </Button>
           <Button
             type="button"
@@ -202,32 +203,42 @@ function Schedule({ connection, busy, submit }) {
             disabled={busy}
             onClick={() => preset("weekly")}
           >
-            Lunes · 06:00 · últimos 14 días
+            Cada lunes · 6:00 a. m. · revisar 14 días
           </Button>
         </div>
         <p className="text-sm text-muted-foreground">
-          La opción diaria incorpora ventas del día anterior y vuelve a revisar
-          dos días más para recoger registros tardíos. La semanal usa una semana
-          de solapamiento. Aplica una recomendación, elige el estado y guarda
-          los cambios.
+          Elige la opción diaria para actualizar tus ventas cada mañana. Revisa
+          ayer y los dos días anteriores por si se agregaron ventas o
+          correcciones. La opción semanal revisa las últimas dos semanas por el
+          mismo motivo. Para empezar, elige una opción, selecciona «Activas» y
+          pulsa «Guardar programación».
         </p>
       </div>
       <Label className="grid gap-2" htmlFor="vendty-enabled">
-        Estado
+        Actualizaciones automáticas
         <NativeSelect
           id="vendty-enabled"
+          aria-describedby="vendty-enabled-help"
           value={enabled ? "enabled" : "paused"}
           disabled={busy}
           onChange={(event) => setEnabled(event.target.value === "enabled")}
         >
-          <option value="paused">Pausada</option>
-          <option value="enabled">Activa</option>
+          <option value="paused">Pausadas</option>
+          <option value="enabled">Activas</option>
         </NativeSelect>
+        <span
+          id="vendty-enabled-help"
+          className="text-sm font-normal text-muted-foreground"
+        >
+          Si las pausas, puedes seguir consultando tus datos y actualizar cuando
+          lo necesites.
+        </span>
       </Label>
       <Label className="grid gap-2" htmlFor="vendty-frequency">
-        Frecuencia
+        Frecuencia: cuándo actualizar
         <NativeSelect
           id="vendty-frequency"
+          aria-describedby="vendty-frequency-help"
           value={scheduleKind}
           disabled={busy}
           onChange={(event) => {
@@ -240,13 +251,20 @@ function Schedule({ connection, busy, submit }) {
           <option value="weekly">Una vez por semana</option>
           <option value="interval">Varias veces al día</option>
         </NativeSelect>
+        <span
+          id="vendty-frequency-help"
+          className="text-sm font-normal text-muted-foreground"
+        >
+          Elige cada cuánto se consultan los reportes de Vendty.
+        </span>
       </Label>
       <Label className="grid gap-2" htmlFor="vendty-time">
         {scheduleKind === "interval"
-          ? "Hora de referencia en Colombia"
+          ? "Una de las horas de actualización"
           : "Hora en Colombia"}
         <Input
           id="vendty-time"
+          aria-describedby="vendty-time-help"
           type="time"
           required
           disabled={busy}
@@ -259,6 +277,14 @@ function Schedule({ connection, busy, submit }) {
             }
           }}
         />
+        <span
+          id="vendty-time-help"
+          className="text-sm font-normal text-muted-foreground"
+        >
+          {scheduleKind === "interval"
+            ? "Hora de Colombia. Por ejemplo: a las 6:00, cada 6 horas, se consulta a las 00:00, 06:00, 12:00 y 18:00."
+            : "La consulta se solicita a esta hora de Colombia. El reporte puede tardar unos minutos en estar listo."}
+        </span>
       </Label>
       {scheduleKind === "weekly" && (
         <Label className="grid gap-2" htmlFor="vendty-weekday">
@@ -295,9 +321,10 @@ function Schedule({ connection, busy, submit }) {
         </Label>
       )}
       <Label className="grid gap-2" htmlFor="vendty-days">
-        Días completos que volver a revisar
+        Revisión: cuántos días anteriores consultar
         <Input
           id="vendty-days"
+          aria-describedby="vendty-days-help"
           type="number"
           min={scheduleKind === "weekly" ? 7 : 1}
           max={31}
@@ -311,22 +338,41 @@ function Schedule({ connection, busy, submit }) {
             )
           }
         />
+        <span
+          id="vendty-days-help"
+          className="text-sm font-normal text-muted-foreground"
+        >
+          Se cuentan hacia atrás desde ayer. Con 3, se revisan ayer y los dos
+          días anteriores para encontrar ventas agregadas tarde o corregidas.
+          {scheduleKind === "weekly"
+            ? " Elige entre 7 y 31 días."
+            : " Elige entre 1 y 31 días."}
+        </span>
       </Label>
       <Label className="grid gap-2" htmlFor="vendty-coverage-start">
-        Controlar datos desde
+        Fecha inicial del historial a comprobar
         <Input
           id="vendty-coverage-start"
+          aria-describedby="vendty-coverage-start-help"
           type="date"
           max={yesterday}
           disabled={busy}
           value={coverageStart}
           onChange={(event) => setCoverageStart(event.target.value)}
         />
+        <span
+          id="vendty-coverage-start-help"
+          className="text-sm font-normal text-muted-foreground"
+        >
+          Elige desde qué fecha necesitas tener reportes completos. Con las
+          actualizaciones activas, se buscarán los períodos que falten desde ese
+          día.
+        </span>
       </Label>
       <div className="grid gap-2 text-sm text-muted-foreground sm:col-span-3">
         {range && range.from <= range.to && (
           <p>
-            Ventana de revisión si se ejecutara hoy:{" "}
+            Fechas de la revisión habitual si se consultara hoy:{" "}
             <strong className="text-foreground">
               {range.from} a {range.to}
             </strong>
@@ -334,26 +380,27 @@ function Schedule({ connection, busy, submit }) {
           </p>
         )}
         <p>
-          Recomendado para esta frecuencia: {recommendedDays} días. Siempre
-          incluye todos los almacenes y categorías, hasta ayer. Las ejecuciones
-          durante el día revisan días anteriores; no muestran ventas de hoy.
+          Recomendamos revisar {recommendedDays} días con esta frecuencia. Se
+          incluyen todos los almacenes y categorías. Las ventas de hoy no se
+          incluyen, aunque actualices varias veces al día.
         </p>
         <p>
-          Desde la fecha de control, los períodos sin publicación se recuperan
-          en bloques de hasta 31 días. Las facturas repetidas no se suman dos
-          veces; las correcciones pueden requerir revisión.
+          Si faltan reportes desde la fecha inicial, se buscan primero esos
+          períodos, hasta 31 días por reporte. Una misma factura no se suma dos
+          veces. Si una factura cambió, puede ser necesario aprobar la
+          corrección en Reportes.
         </p>
         <p>
-          Los cambios anteriores a la ventana no se vuelven a consultar
-          automáticamente. Revisa el mes anterior después de los ajustes
-          contables mensuales.
+          Las correcciones de fechas anteriores a los días de revisión no se
+          buscan automáticamente. Usa «Actualizar un período ahora» para revisar
+          esas fechas, por ejemplo, después de los ajustes contables del mes.
         </p>
         {coverageStart &&
           connection.coverage?.start &&
           coverageStart > connection.coverage.start && (
             <p className="text-destructive">
-              Al adelantar la fecha de control, dejarás de comprobar los días
-              anteriores a {coverageStart}.
+              Al cambiar la fecha inicial por una más reciente, dejarás de
+              comprobar los días anteriores a {coverageStart}.
             </p>
           )}
       </div>
@@ -384,7 +431,7 @@ function ManualRun({ busy, submit }) {
               (Date.parse(to) - Date.parse(from)) / 86400000 > 30))
         ) {
           setValidation(
-            "Selecciona ambas fechas, hasta ayer y con un máximo de 31 días.",
+            "Elige una fecha inicial y una final, en ese orden. Puedes consultar hasta 31 días, sin incluir hoy.",
           );
           return;
         }
@@ -415,8 +462,9 @@ function ManualRun({ busy, submit }) {
         />
       </Label>
       <p className="text-muted-foreground sm:col-span-2">
-        Deja ambas fechas vacías para usar los días configurados. Puedes
-        ejecutar una importación aunque la programación esté pausada.
+        Elige ambas fechas para revisar un período de hasta 31 días, sin incluir
+        hoy. Si las dejas vacías, se usan los días de revisión guardados. Puedes
+        actualizar aunque las actualizaciones automáticas estén pausadas.
       </p>
       <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
         <Button
@@ -443,7 +491,7 @@ function ManualRun({ busy, submit }) {
         </p>
       )}
       <Button variant="outline" className="justify-self-start" disabled={busy}>
-        Importar ahora
+        Actualizar ahora
       </Button>
     </form>
   );
@@ -461,37 +509,37 @@ function Coverage({ coverage, busy, retry }) {
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 id="vendty-coverage-title" className="font-semibold">
-          Cobertura publicada
+          Fechas con datos listos
         </h3>
         <Badge variant="secondary">
           {gaps.length
             ? "Hay períodos pendientes"
             : covered.length
-              ? "Período cubierto"
-              : "Sin cobertura confirmada"}
+              ? "Datos completos para este período"
+              : "Aún no hay fechas confirmadas"}
         </Badge>
       </div>
       <dl className="cloud-details">
         <div>
-          <dt>Período controlado</dt>
+          <dt>Período que se comprueba</dt>
           <dd>
             {coverage.start} a {coverage.checkedThrough}
           </dd>
         </div>
         <div>
-          <dt>Sin huecos desde el inicio hasta</dt>
+          <dt>Datos completos desde la fecha inicial hasta</dt>
           <dd>{coverage.through || "Todavía no confirmado"}</dd>
         </div>
       </dl>
       <p className="text-sm text-muted-foreground">
-        La cobertura se confirma al publicar un reporte validado, incluidos los
-        días sin ventas. Un archivo descargado o pendiente de revisión no
-        confirma esas fechas. Los días anteriores al inicio quedan fuera de este
-        control.
+        Una fecha se confirma cuando su reporte se ha comprobado y sus datos
+        están disponibles en el análisis, incluso si no hubo ventas. Descargar
+        el archivo no basta. Los días anteriores a la fecha inicial no se
+        comprueban aquí.
       </p>
       {gaps.length > 0 && (
         <div className="grid gap-2 rounded-lg border p-4">
-          <p className="font-medium">Fechas sin publicación confirmada</p>
+          <p className="font-medium">Fechas que aún faltan por confirmar</p>
           <ul className="grid max-h-48 gap-1 overflow-y-auto text-sm">
             {gaps.map((gap) => (
               <li key={`${gap.from}-${gap.to}`}>
@@ -500,9 +548,9 @@ function Coverage({ coverage, busy, retry }) {
             ))}
           </ul>
           <p className="text-sm text-muted-foreground">
-            La programación activa recupera los períodos pendientes. Los
-            períodos bloqueados requieren resolver el error o revisar el
-            reporte.
+            Con las actualizaciones automáticas activas, se buscan los reportes
+            que faltan. Si alguno requiere atención, resuélvelo primero para que
+            las actualizaciones puedan continuar.
           </p>
         </div>
       )}
@@ -525,7 +573,7 @@ function Coverage({ coverage, busy, retry }) {
                 </p>
                 {item.importStatus && (
                   <p className="text-muted-foreground">
-                    Abre Reportes para revisar la importación.
+                    Ve a Reportes para ver el problema y revisar el archivo.
                   </p>
                 )}
               </div>
@@ -536,7 +584,7 @@ function Coverage({ coverage, busy, retry }) {
                   disabled={busy}
                   onClick={() => retry(item.runId)}
                 >
-                  Reintentar ejecución
+                  Volver a intentar
                 </Button>
               )}
             </div>
@@ -601,7 +649,7 @@ export default function VendtyConnection({ businessId }) {
       submit={(credentials) =>
         run(
           () => connect({ businessId, ...credentials }),
-          "Credenciales guardadas. El ejecutor comprobará el acceso al reporte al iniciar una importación.",
+          "Cuenta guardada. Las actualizaciones automáticas están pausadas: actívalas y guarda la programación. El acceso al reporte se comprobará en la primera descarga.",
         )
       }
     />
@@ -611,9 +659,11 @@ export default function VendtyConnection({ businessId }) {
     <Card className="cloud-card">
       <div className="cloud-section-title">
         <div>
-          <span className="cloud-eyebrow">AUTOMATIZACIÓN VENDTY</span>
-          <h2>Exportar facturas (Transacciones)</h2>
-          <p>Descarga el Excel y actualiza las analíticas del negocio.</p>
+          <span className="cloud-eyebrow">CONEXIÓN CON VENDTY</span>
+          <h2>Actualizar ventas desde Vendty</h2>
+          <p>
+            Trae tus facturas de Vendty para ver las ventas de tu negocio aquí.
+          </p>
         </div>
         <Badge
           variant="secondary"
@@ -647,20 +697,20 @@ export default function VendtyConnection({ businessId }) {
                 </dd>
               </div>
               <div>
-                <dt>Última señal del ejecutor</dt>
+                <dt>Última conexión del servicio de descarga</dt>
                 <dd>{dateTime(connection.lastWorkerAt)}</dd>
               </div>
               <div>
                 <dt>Zona horaria</dt>
-                <dd>Colombia · America/Bogota</dd>
+                <dd>Hora de Colombia</dd>
               </div>
               <div>
-                <dt>Ejecutor</dt>
+                <dt>Dónde se descargan los reportes</dt>
                 <dd>
                   {connection.workerMode === "fargate"
                     ? connection.cloudReady
-                      ? "AWS · bajo demanda"
-                      : "AWS · configuración pendiente"
+                      ? "En línea, automáticamente"
+                      : "En línea, pendiente de configuración"
                     : "Computador o servidor local"}
                 </dd>
               </div>
@@ -670,7 +720,7 @@ export default function VendtyConnection({ businessId }) {
               aria-labelledby="vendty-schedule-title"
             >
               <h3 id="vendty-schedule-title" className="font-semibold">
-                Frecuencia y ventana de revisión
+                Cuándo actualizar y qué días revisar
               </h3>
               <Schedule
                 key={`${connection.enabled}-${connection.scheduleKind}-${connection.hourLocal}-${connection.minuteLocal}-${connection.weekday}-${connection.intervalHours}-${connection.lookbackDays}-${connection.coverageStart || connection.coverage?.start}`}
@@ -679,7 +729,9 @@ export default function VendtyConnection({ businessId }) {
                 submit={(values) =>
                   run(
                     () => configure({ businessId, ...values }),
-                    "Programación guardada.",
+                    values.enabled
+                      ? "Programación guardada. Las actualizaciones automáticas están activas."
+                      : "Programación guardada. Las actualizaciones automáticas están pausadas.",
                   )
                 }
               />
@@ -690,7 +742,7 @@ export default function VendtyConnection({ businessId }) {
               retry={(runId) =>
                 run(
                   () => retry({ businessId, runId }),
-                  "Ejecución reanudada. Se conserva el reporte existente cuando está disponible.",
+                  "Actualización solicitada de nuevo. Se usará el reporte existente si está disponible.",
                 )
               }
             />
@@ -699,21 +751,21 @@ export default function VendtyConnection({ businessId }) {
               aria-labelledby="vendty-manual-title"
             >
               <h3 id="vendty-manual-title" className="font-semibold">
-                Importación manual
+                Actualizar un período ahora
               </h3>
               <ManualRun
                 busy={busy}
                 submit={(range) =>
                   run(
                     () => runNow({ businessId, ...range }),
-                    "Importación solicitada. El ejecutor recogerá el trabajo y el estado se actualizará aquí.",
+                    "Actualización solicitada. Puedes seguir su avance en «Últimas actualizaciones».",
                   )
                 }
               />
             </section>
             <details className="border-t pt-5">
               <summary className="mb-4 cursor-pointer font-semibold">
-                Actualizar credenciales
+                Cambiar correo o contraseña de Vendty
               </summary>
               {connectForm}
             </details>
@@ -727,18 +779,19 @@ export default function VendtyConnection({ businessId }) {
               {connection?.workerMode === "fargate" ? (
                 <p>
                   {connection.cloudReady
-                    ? "AWS inicia un ejecutor para cada importación y lo detiene al terminar. No necesitas dejar este computador encendido."
-                    : "La ejecución en AWS está seleccionada, pero falta completar su configuración. Los trabajos quedarán pendientes hasta que el ejecutor esté disponible."}
+                    ? "Los reportes se descargan automáticamente en línea. No necesitas dejar este computador encendido."
+                    : "Falta preparar el servicio de descarga automática. Pide al administrador que complete la configuración. Las actualizaciones quedarán en espera hasta entonces."}
                 </p>
               ) : connection ? (
                 <p>
-                  El ejecutor local debe permanecer activo:{" "}
-                  <code>npm run automation:vendty</code>.
+                  El computador o servidor que descarga los reportes debe estar
+                  encendido y tener el servicio de descarga abierto. Si las
+                  actualizaciones no comienzan, contacta al administrador.
                 </p>
               ) : (
                 <p>
-                  Después de conectar Vendty podrás configurar la frecuencia y
-                  comprobar el ejecutor disponible.
+                  Primero conecta tu cuenta de Vendty. Después podrás elegir
+                  cuándo actualizar las ventas y cuántos días revisar.
                 </p>
               )}
               <p>
@@ -752,7 +805,7 @@ export default function VendtyConnection({ businessId }) {
         {connection?.runs?.length > 0 && (
           <section className="grid gap-3" aria-labelledby="vendty-runs-title">
             <h3 id="vendty-runs-title" className="font-semibold">
-              Últimas ejecuciones
+              Últimas actualizaciones
             </h3>
             <Table>
               <TableHeader>
@@ -807,13 +860,13 @@ export default function VendtyConnection({ businessId }) {
                               () => retry({ businessId, runId: item._id }),
                               item.jobUuid
                                 ? "Descarga reanudada. Se usará el reporte ya solicitado en Vendty."
-                                : "Ejecución reanudada.",
+                                : "Actualización solicitada de nuevo.",
                             )
                           }
                         >
                           {item.jobUuid
                             ? "Reanudar descarga"
-                            : "Reintentar ejecución"}
+                            : "Volver a intentar"}
                         </Button>
                       )}
                     </TableCell>
@@ -838,8 +891,8 @@ export default function VendtyConnection({ businessId }) {
             <div className="cloud-confirm">
               <strong>¿Desconectar Vendty?</strong>
               <p>
-                Se detendrán las próximas importaciones. Los datos ya publicados
-                se conservarán.
+                Se cancelarán las actualizaciones en curso y las próximas. Los
+                datos ya disponibles se conservarán.
               </p>
               <Button
                 variant="outline"

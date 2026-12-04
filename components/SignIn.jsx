@@ -58,17 +58,15 @@ export default function SignIn() {
         <div className="cloud-brand-mark" aria-hidden="true">
           <ChartNoAxesCombined className="size-7" />
         </div>
-        <span className="cloud-eyebrow">
-          SABROSITAS / INTELIGENCIA DE NEGOCIO
-        </span>
+        <span className="cloud-eyebrow">SABROSITAS / ANÁLISIS DE VENTAS</span>
         <h1>
           Los números de tu negocio.
           <br />
           Una vista clara.
         </h1>
         <p>
-          Reúne tus reportes, entiende qué se vende y revisa el margen de cada
-          producto.
+          Reúne tus reportes, descubre qué se vende más y cuánto queda de cada
+          venta después del costo de los productos.
         </p>
         <div className="cloud-auth-points">
           <Badge variant="secondary">
@@ -77,7 +75,7 @@ export default function SignIn() {
           </Badge>
           <Badge variant="secondary">
             <History aria-hidden="true" />
-            Historial verificable
+            Historial de reportes
           </Badge>
           <Badge variant="secondary">
             <ShieldCheck aria-hidden="true" />
@@ -89,7 +87,7 @@ export default function SignIn() {
         <LockKeyhole className="size-6" aria-hidden="true" />
         <span className="cloud-eyebrow">TU ESPACIO DE TRABAJO</span>
         <h2>Inicia sesión</h2>
-        <p>Accede con el correo y la contraseña de tu cuenta autorizada.</p>
+        <p>Usa el correo y la contraseña de tu cuenta de Sabrositas.</p>
         <form onSubmit={login}>
           <Label htmlFor="signin-email">
             Correo electrónico

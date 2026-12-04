@@ -6,10 +6,10 @@ export default function Page() {
     return (
       <main className="cloud-shell">
         <Card className="cloud-card cloud-empty">
-          <h1>Conecta tu espacio de trabajo</h1>
+          <h1>Estamos preparando el acceso</h1>
           <p>
-            La conexión del servicio todavía no está configurada. Completa la
-            configuración para comenzar.
+            La aplicación aún no está lista. Contacta al administrador del
+            negocio para que complete la configuración.
           </p>
         </Card>
       </main>

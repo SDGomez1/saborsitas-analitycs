@@ -441,7 +441,7 @@ export const retry = mutation({
       .unique();
     if (launch && !["stopped", "failed"].includes(launch.status))
       throw new ConvexError(
-        "Espera a que termine la tarea cloud antes de reintentar.",
+        "La descarga anterior aún no ha terminado. Espera antes de volver a intentar.",
       );
     if (
       !run ||
@@ -622,14 +622,15 @@ export const fail = internalMutation({
     const messages: Record<string, string> = {
       login: "Vendty rechazó el inicio de sesión.",
       captcha:
-        "Vendty solicita una verificación interactiva. No se generó un nuevo reporte.",
+        "Entra a Vendty para completar la verificación que solicita. No se generó un nuevo reporte.",
       report: "Vendty no pudo preparar el reporte.",
       download: "No fue posible descargar un Excel válido.",
       timeout:
         "El reporte no terminó dentro del tiempo permitido. Revisa Mis reportes en Vendty.",
       uncertain:
         "No se confirmó la solicitud. Revisa Mis reportes en Vendty antes de volver a ejecutar.",
-      worker: "El worker no pudo completar la importación.",
+      worker:
+        "No se pudo completar la descarga del reporte. Vuelve a intentarlo.",
     };
     const uncertain =
       code === "uncertain" || (run.phase === "requesting" && !run.jobUuid);

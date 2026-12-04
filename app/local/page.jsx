@@ -22,11 +22,8 @@ export default async function LocalPage() {
     return (
       <main className="cloud-shell">
         <Card className="cloud-card cloud-empty">
-          <h1>Reporte local restringido</h1>
-          <p>
-            Este archivo está disponible únicamente para su propietario
-            autorizado.
-          </p>
+          <h1>No tienes acceso a este reporte de referencia</h1>
+          <p>Solo la cuenta autorizada para este archivo puede consultarlo.</p>
           <a className="cloud-link" href="/">
             Volver al espacio de trabajo
           </a>
@@ -46,8 +43,8 @@ export default async function LocalPage() {
         <Card className="cloud-card cloud-empty">
           <h1>No hay un reporte cargado</h1>
           <p>
-            Importa el reporte de transacciones local y vuelve a cargar esta
-            página.
+            Pide al administrador que cargue el reporte de referencia y después
+            vuelve a abrir esta página.
           </p>
         </Card>
       </main>
@@ -58,7 +55,7 @@ export default async function LocalPage() {
       <div className="cloud-local-banner">
         <a href="/">Volver al espacio de trabajo</a>
         <span>
-          Reporte local de referencia · independiente de las importaciones
+          Reporte de referencia · no se actualiza con los reportes nuevos
         </span>
       </div>
       <div className="legacy-dashboard">

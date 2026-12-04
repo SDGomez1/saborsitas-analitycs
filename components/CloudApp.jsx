@@ -45,25 +45,31 @@ import {
 const integer = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 2 });
 const statuses = {
   pending: "Pendiente",
-  uploading: "En carga",
+  uploading: "Subiendo archivo",
   uploaded: "Recibido",
   queued: "En espera",
   cleaning: "Preparando reintento",
-  processing: "Procesando",
-  validating: "Validando",
-  published: "Publicado",
-  completed: "Publicado",
+  processing: "Preparando datos",
+  validating: "Comprobando datos",
+  published: "Disponible en el análisis",
+  completed: "Disponible en el análisis",
   duplicate: "Ya importado",
   failed: "Falló la importación",
   quarantined: "Requiere revisión",
-  conflict: "Conflicto entre reportes",
+  conflict: "Facturas con cambios por revisar",
   superseded: "Reemplazado",
   cleaning: "Preparando reintento",
+};
+const gmailStatuses = {
+  connected: "Conectado",
+  syncing: "Buscando reportes",
+  reconnect: "Necesita renovar el permiso de Gmail",
+  error: "Revisar conexión",
 };
 const views = [
   ["summary", "Resumen"],
   ["products", "Productos"],
-  ["baskets", "Canastas"],
+  ["baskets", "Compras conjuntas"],
   ["invoices", "Facturas"],
   ["imports", "Reportes"],
   ["connections", "Conexiones"],
@@ -101,7 +107,7 @@ function dateTime(value) {
         timeStyle: "short",
         timeZone: "America/Bogota",
       }).format(new Date(value))
-    : "Sin sincronización";
+    : "Todavía no se ha actualizado";
 }
 function errorText(error, fallback) {
   return typeof error?.data === "string" ? error.data : fallback;
@@ -317,10 +323,10 @@ function CreateBusiness() {
     <main className="cloud-shell cloud-onboarding">
       <Card className="cloud-card">
         <span className="cloud-eyebrow">COMENCEMOS</span>
-        <h1>Crea tu espacio de negocio</h1>
+        <h1>Agrega tu negocio</h1>
         <p>
-          Los reportes, conexiones y análisis estarán asociados a este espacio
-          privado.
+          Aquí podrás guardar los reportes de tu negocio y consultar sus ventas
+          de forma privada.
         </p>
         <form onSubmit={submit}>
           <Label>
@@ -340,7 +346,7 @@ function CreateBusiness() {
             className="cloud-primary"
             disabled={busy || name.trim().length < 2}
           >
-            {busy ? "Creando…" : "Crear espacio"}
+            {busy ? "Guardando…" : "Guardar negocio"}
           </Button>
         </form>
         {error && <Notice kind="error">{error}</Notice>}
@@ -414,7 +420,7 @@ function Workspace({ business, settings }) {
             <ChartNoAxesCombined className="size-6" />
           </span>
           <span>
-            Sabrositas<small>Inteligencia de negocio</small>
+            Sabrositas<small>Análisis de ventas</small>
           </span>
         </a>
         <div className="cloud-account">
@@ -433,14 +439,14 @@ function Workspace({ business, settings }) {
               {view === "imports"
                 ? "Tus reportes"
                 : view === "connections"
-                  ? "Conexiones y automatización"
+                  ? "Conexiones y actualizaciones"
                   : "Ventas y margen bruto"}
             </h1>
             <p>
               {view === "imports"
-                ? "Archivos originales, validaciones e historial de publicación."
+                ? "Sube tus archivos de ventas, revisa su estado y descarga los originales."
                 : view === "connections"
-                  ? "Recibe reportes y sigue el estado de cada conexión."
+                  ? "Conecta Vendty o Gmail para traer tus reportes y mantener tus ventas al día."
                   : "Explora lo que se vende, cuándo se vende y cuánto aporta."}
             </p>
           </div>
@@ -543,7 +549,7 @@ function Workspace({ business, settings }) {
                         setSelection({ ...selection, payment: e.target.value })
                       }
                     >
-                      <option value="">Todas las etiquetas</option>
+                      <option value="">Todos los tipos de pago</option>
                       {[
                         ...new Set(
                           [
@@ -581,14 +587,15 @@ function Workspace({ business, settings }) {
                       });
                     }}
                   >
-                    Restablecer
+                    Quitar filtros
                   </Button>
                 </Card>
                 {!hasRange ? (
                   <Card className="cloud-card">
                     <Empty title="Tu primer análisis empieza con un reporte">
-                      Importa el archivo Transacciones para ver las ventas y los
-                      productos relacionados con cada factura.
+                      Ve a Reportes y sube el Excel de Transacciones de Vendty,
+                      o conecta tu cuenta en Conexiones para traerlo
+                      automáticamente.
                     </Empty>
                   </Card>
                 ) : dashboard === undefined ? (
@@ -611,8 +618,9 @@ function Workspace({ business, settings }) {
                         facturas seleccionadas · {filters.from} al {filters.to}
                       </span>
                       <span>
-                        Revisión {dashboard.revision ?? business.revision ?? 0}{" "}
-                        · COP
+                        Actualización de datos n.º{" "}
+                        {dashboard.revision ?? business.revision ?? 0} · Pesos
+                        colombianos
                       </span>
                     </div>
                     <section
@@ -628,19 +636,19 @@ function Workspace({ business, settings }) {
                         icon={TrendingUp}
                         label="Utilidad bruta"
                         value={money(totals?.profit)}
-                        note="Venta sin impuestos menos costo"
+                        note="Lo que queda al restar el costo de los productos a la venta sin impuestos"
                       />
                       <Metric
                         icon={Percent}
                         label="Margen bruto"
                         value={margin(totals?.profit, totals?.net)}
-                        note="Calculado sobre la venta sin impuestos"
+                        note="Porcentaje de la venta sin impuestos que queda como utilidad bruta"
                       />
                       <Metric
                         icon={ShoppingBag}
-                        label="Ticket promedio"
+                        label="Venta promedio por factura"
                         value={money(dashboard.average)}
-                        note={`Mediana ${money(dashboard.median)}`}
+                        note={`Valor central al ordenar las facturas por total: ${money(dashboard.median)}`}
                       />
                     </section>
                     {(dashboard.invoiceCount ?? dashboard.count ?? 0) === 0 && (
@@ -660,12 +668,12 @@ function Workspace({ business, settings }) {
                       />
                     )}
                     <div className="cloud-method-note">
-                      <strong>Cobertura y método</strong>
+                      <strong>Cómo leer estos resultados</strong>
                       <p>
-                        Fechas y horas del reporte, en la zona del negocio. Los
-                        días sin filas se muestran como días sin registros. La
-                        utilidad es bruta: no incluye gastos operativos ni
-                        comisiones externas.
+                        Se usan las fechas y horas del reporte. Un día sin
+                        registros no confirma que no hubo ventas. La utilidad
+                        bruta todavía no descuenta gastos como arriendo, nómina
+                        o comisiones.
                       </p>
                       {typeof dashboard.coverage === "string" && (
                         <p>{dashboard.coverage}</p>
@@ -712,8 +720,10 @@ function Summary({ data }) {
         <Card className="cloud-card">
           <div className="cloud-section-title">
             <div>
-              <h2>El ritmo del negocio</h2>
-              <p>Ventas acumuladas por hora</p>
+              <h2>En qué horas vendes más</h2>
+              <p>
+                Ventas de cada hora, sumadas para todas las fechas seleccionadas
+              </p>
             </div>
           </div>
           <Bars
@@ -739,7 +749,7 @@ function Summary({ data }) {
             <strong>{money(totals.tax)}</strong>
           </div>
           <div>
-            <span>Costo reportado</span>
+            <span>Costo de productos según Vendty</span>
             <strong>{money(totals.cost)}</strong>
           </div>
           <div>
@@ -756,16 +766,16 @@ function Summary({ data }) {
           </div>
         </div>
         <p className="cloud-card-note">
-          Los descuentos ya están incluidos en la venta neta; no se restan de
-          nuevo. Las etiquetas de pago mixto se conservan juntas porque el
-          reporte no distribuye sus importes.
+          La venta sin impuestos ya tiene los descuentos aplicados. Si una
+          factura se pagó con varios medios, se muestra la combinación: el
+          reporte no indica cuánto se pagó con cada uno.
         </p>
       </Card>
       <Card className="cloud-card">
         <div className="cloud-section-title">
-          <h2>Ventas por etiqueta de pago</h2>
+          <h2>Ventas por tipo de pago</h2>
         </div>
-        <GroupTable rows={data.payments ?? []} label="Etiqueta" />
+        <GroupTable rows={data.payments ?? []} label="Tipo de pago" />
       </Card>
     </>
   );
@@ -781,7 +791,7 @@ function GroupTable({ rows, label = "Grupo" }) {
         "Costo",
         "Utilidad bruta",
         "Margen",
-        "Facturas con el grupo",
+        "Facturas que lo incluyen",
       ]}
     >
       {rows.map((row, index) => (
@@ -831,8 +841,9 @@ function Products({ data }) {
         <div>
           <h2>Qué aporta cada producto</h2>
           <p>
-            Los importes se suman; las facturas de grupos diferentes pueden
-            coincidir.
+            Consulta las ventas y la utilidad por producto, categoría o
+            proveedor. Una factura puede aparecer en varios grupos si contiene
+            productos de cada uno.
           </p>
         </div>
       </div>
@@ -872,7 +883,7 @@ function Products({ data }) {
           rows={entries}
           label={
             group === "products"
-              ? "Producto / SKU"
+              ? "Producto / código"
               : group === "categories"
                 ? "Categoría"
                 : "Proveedor"
@@ -903,10 +914,10 @@ function Baskets({ data }) {
         <Table
           headers={[
             "Pareja de productos",
-            "Facturas juntas",
-            "Participación",
-            "A → B",
-            "B → A",
+            "Facturas con ambos",
+            "% de todas las facturas",
+            "% de compras de A con B",
+            "% de compras de B con A",
           ]}
         >
           {data.baskets.map((pair, index) => (
@@ -929,9 +940,10 @@ function Baskets({ data }) {
         </Empty>
       )}
       <p className="cloud-card-note">
-        Participación: facturas con ambos productos sobre todas las facturas
-        seleccionadas. A → B: proporción de facturas con A que también incluyen
-        B. Estos valores describen asociaciones, no causas.
+        A es el primer producto de la pareja y B el segundo. Por ejemplo, un 40
+        % en «compras de A con B» significa que 4 de cada 10 facturas con A
+        también tienen B. Que se compren juntos no significa que uno provoque la
+        compra del otro.
       </p>
     </Card>
   );
@@ -954,10 +966,10 @@ function Invoices({ businessId, filters }) {
     <Card className="cloud-card">
       <div className="cloud-section-title">
         <div>
-          <h2>De la factura al producto</h2>
+          <h2>Consulta el detalle de tus facturas</h2>
           <p>
-            Los resúmenes históricos permanecen disponibles. El detalle depende
-            de su período de conservación.
+            Pulsa el número de una factura para ver sus productos. Si el detalle
+            está archivado, puedes consultar el Excel original en Reportes.
           </p>
         </div>
       </div>
@@ -972,7 +984,7 @@ function Invoices({ businessId, filters }) {
           {detail === undefined ? (
             <p role="status">Cargando detalle…</p>
           ) : !detail ? (
-            <Notice>No se encontró esta factura en la revisión actual.</Notice>
+            <Notice>No se encontró esta factura en los datos actuales.</Notice>
           ) : (
             <>
               <p>
@@ -986,10 +998,10 @@ function Invoices({ businessId, filters }) {
               {detail.lines ? (
                 <Table
                   headers={[
-                    "Fila",
+                    "Fila del Excel",
                     "Producto",
                     "Cantidad",
-                    "Venta neta",
+                    "Venta sin impuestos",
                     "Impuesto",
                     "Total",
                     "Costo",
@@ -1122,7 +1134,7 @@ function Imports({ businessId, settings }) {
     }
     setBusy("upload");
     try {
-      setMessage("Preparando la carga privada…");
+      setMessage("Preparando el envío del archivo…");
       const signed = await createUpload({
         businessId,
         filename: file.name,
@@ -1139,7 +1151,7 @@ function Imports({ businessId, settings }) {
       setMessage("Verificando el archivo recibido…");
       await completeUpload({ importId: signed.importId });
       setMessage(
-        "Archivo recibido. La validación y el procesamiento continuarán en segundo plano.",
+        "Archivo recibido. Estamos comprobando sus datos. Puedes seguir usando la aplicación y consultar su estado en el historial.",
       );
     } catch (error) {
       setError(
@@ -1176,10 +1188,11 @@ function Imports({ businessId, settings }) {
       <Card className="cloud-card cloud-upload-card">
         <div className="cloud-section-title">
           <div>
-            <h2>Importar Transacciones</h2>
+            <h2>Subir un reporte de ventas</h2>
             <p>
-              Conservamos el archivo original y validamos sus importes antes de
-              publicar resultados.
+              Sube el Excel del reporte «Exportar facturas (Transacciones)» de
+              Vendty. Guardamos el original y comprobamos sus valores antes de
+              incluirlos en el análisis.
             </p>
           </div>
           <Badge variant="secondary" className="cloud-file-type">
@@ -1224,8 +1237,8 @@ function Imports({ businessId, settings }) {
         </div>
         {!settings.storageReady && (
           <Notice kind="warning">
-            El almacenamiento privado todavía no está listo. La carga estará
-            disponible cuando se complete su configuración.
+            Aún no se pueden guardar archivos. Pide al administrador que
+            habilite la carga de reportes.
           </Notice>
         )}
         {message && <Notice>{message}</Notice>}
@@ -1236,7 +1249,8 @@ function Imports({ businessId, settings }) {
           <div>
             <h2>Historial de importaciones</h2>
             <p>
-              Una importación fallida conserva la última revisión publicada.
+              Si un archivo no se puede cargar, los datos que ya ves en el
+              análisis se conservan.
             </p>
           </div>
         </div>
@@ -1246,7 +1260,7 @@ function Imports({ businessId, settings }) {
           </div>
         ) : imports.length === 0 ? (
           <Empty title="Todavía no hay reportes">
-            El primer archivo aparecerá aquí con su estado y período observado.
+            Sube un archivo para ver aquí su estado y las fechas de sus ventas.
           </Empty>
         ) : (
           <div className="cloud-import-list">
@@ -1262,7 +1276,7 @@ function Imports({ businessId, settings }) {
                     {file.invoiceCount !== undefined && (
                       <p>
                         {integer.format(file.invoiceCount)} facturas ·{" "}
-                        {integer.format(file.lineCount ?? 0)} líneas
+                        {integer.format(file.lineCount ?? 0)} filas de productos
                       </p>
                     )}
                   </div>
@@ -1308,7 +1322,7 @@ function Imports({ businessId, settings }) {
                       disabled={Boolean(busy)}
                       onClick={() => setConfirm(file._id)}
                     >
-                      Revisar reemplazo
+                      Revisar facturas con cambios
                     </Button>
                   )}
                 </div>
@@ -1319,12 +1333,13 @@ function Imports({ businessId, settings }) {
                     aria-label="Confirmar reemplazo de facturas"
                   >
                     <strong>
-                      ¿Este reporte corrige las facturas en conflicto?
+                      ¿Quieres usar los datos corregidos de este reporte?
                     </strong>
                     <p>
-                      Al confirmar, sus versiones en este archivo reemplazarán
-                      las versiones anteriores. Las demás facturas se
-                      conservarán y los totales se recalcularán.
+                      Algunas facturas ya existen con datos diferentes.
+                      Comprueba que este archivo contiene las correcciones. Al
+                      confirmar, se usarán estos datos y se recalcularán los
+                      totales. Las demás facturas se conservarán.
                     </p>
                     <div>
                       <Button
@@ -1394,21 +1409,19 @@ function Connections({ businessId, settings }) {
             <span className="cloud-eyebrow">FUENTES CONECTADAS</span>
             <h2>Reportes por Gmail</h2>
             <p>
-              Autoriza la lectura de un buzón para importar los archivos
-              recibidos.
+              Conecta tu correo para traer los reportes de ventas que recibes
+              como archivos Excel adjuntos.
             </p>
           </div>
           <Badge
             variant="secondary"
             className={`cloud-status ${gmail?.status === "connected" ? "cloud-status-published" : ""}`}
           >
-            {gmail
-              ? gmail.status === "reconnect"
-                ? "Renovar permiso"
-                : gmail.status === "error"
-                  ? "Revisar conexión"
-                  : "Conectado"
-              : "Sin conexión"}
+            {gmail === undefined
+              ? "Consultando…"
+              : gmail
+                ? gmailStatuses[gmail.status] || "Estado no disponible"
+                : "Sin conexión"}
           </Badge>
         </div>
         <div className="cloud-connection-body">
@@ -1418,20 +1431,27 @@ function Connections({ businessId, settings }) {
             <>
               <dl className="cloud-details">
                 <div>
-                  <dt>Buzón</dt>
+                  <dt>Correo conectado</dt>
                   <dd>{gmail.email}</dd>
                 </div>
                 <div>
-                  <dt>Última sincronización</dt>
+                  <dt>Última búsqueda de reportes</dt>
                   <dd>{dateTime(gmail.lastSyncAt)}</dd>
                 </div>
                 <div>
-                  <dt>Filtro de mensajes</dt>
-                  <dd>{gmail.query || "Reportes Excel del buzón conectado"}</dd>
+                  <dt>Qué correos se revisan</dt>
+                  <dd>
+                    {!gmail.query ||
+                    gmail.query === "has:attachment filename:xlsx"
+                      ? "Correos con archivos Excel adjuntos (.xlsx)"
+                      : gmail.query}
+                  </dd>
                 </div>
                 <div>
                   <dt>Estado</dt>
-                  <dd>{gmail.status}</dd>
+                  <dd>
+                    {gmailStatuses[gmail.status] || "Estado no disponible"}
+                  </dd>
                 </div>
               </dl>
               {gmail.lastError && (
@@ -1446,12 +1466,12 @@ function Connections({ businessId, settings }) {
                     run(async () => {
                       await sync({ businessId });
                       setMessage(
-                        "Sincronización solicitada. El estado se actualizará automáticamente.",
+                        "Búsqueda solicitada. Los archivos encontrados aparecerán en Reportes. El estado se actualizará aquí.",
                       );
                     })
                   }
                 >
-                  Sincronizar ahora
+                  Buscar reportes ahora
                 </Button>
                 <Button
                   variant="outline"
@@ -1474,7 +1494,7 @@ function Connections({ businessId, settings }) {
               </div>
               {confirm && (
                 <div className="cloud-confirm">
-                  <strong>¿Desconectar este buzón?</strong>
+                  <strong>¿Desconectar este correo?</strong>
                   <p>
                     Se detendrán las nuevas importaciones. Los reportes ya
                     importados se conservarán.
@@ -1504,9 +1524,9 @@ function Connections({ businessId, settings }) {
           ) : (
             <>
               <p>
-                Conecta preferiblemente un buzón dedicado a los reportes del
-                negocio. El permiso solicitado es de lectura; la aplicación no
-                envía ni elimina mensajes.
+                Te recomendamos usar un correo dedicado a los reportes del
+                negocio. Darás permiso para leer sus mensajes; la aplicación no
+                envía ni elimina correos.
               </p>
               <Button
                 variant="default"
@@ -1524,7 +1544,8 @@ function Connections({ businessId, settings }) {
           )}
           {!settings.gmailReady && (
             <Notice kind="warning">
-              La integración de Gmail está pendiente de configuración.
+              Gmail aún no está habilitado. Pide al administrador que prepare
+              esta conexión.
             </Notice>
           )}
           {message && <Notice>{message}</Notice>}
@@ -1533,19 +1554,19 @@ function Connections({ businessId, settings }) {
       </Card>
       <Card className="cloud-card">
         <div className="cloud-section-title">
-          <h2>Disponibilidad del espacio</h2>
+          <h2>Funciones disponibles</h2>
         </div>
         <div className="cloud-service-grid">
           {[
-            ["Correo y contraseña", settings.passwordAuthReady],
-            ["Almacenamiento privado", settings.storageReady],
+            ["Inicio de sesión", settings.passwordAuthReady],
+            ["Guardar reportes", settings.storageReady],
             ["Descarga de archivos", settings.cloudfrontReady],
-            ["Integración Gmail", settings.gmailReady],
+            ["Conexión con Gmail", settings.gmailReady],
           ].map(([label, ready]) => (
             <div key={label}>
               <span>{label}</span>
               <strong className={ready ? "cloud-ready" : ""}>
-                {ready ? "Disponible" : "Pendiente"}
+                {ready ? "Disponible" : "Pendiente de habilitar"}
               </strong>
             </div>
           ))}
@@ -1555,10 +1576,10 @@ function Connections({ businessId, settings }) {
       <div className="cloud-method-note">
         <strong>Importar un archivo no modifica el punto de venta</strong>
         <p>
-          Configura la importación desde Vendty o conecta un buzón de Gmail para
-          procesar los reportes recibidos. Las ejecuciones y los resultados de
-          importación se muestran por separado. No se realiza ningún cierre de
-          caja.
+          En Conexiones puedes ver cómo va la descarga de tus reportes. En
+          Reportes puedes comprobar si sus datos ya están listos para el
+          análisis. Estas conexiones no cambian tus ventas ni hacen cierres de
+          caja en Vendty.
         </p>
       </div>
     </>

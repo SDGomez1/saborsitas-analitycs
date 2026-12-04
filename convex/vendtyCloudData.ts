@@ -61,7 +61,7 @@ export const reserve = internalMutation({
       await ctx.db.patch(runId, {
         status: "failed",
         error:
-          "El ejecutor AWS no pudo completar el trabajo tras cinco intentos.",
+          "No se pudo descargar el reporte después de cinco intentos. Contacta al administrador si el problema continúa.",
         completedAt: Date.now(),
         coverageStatus: "blocked",
       });
@@ -128,8 +128,8 @@ export const launchError = internalMutation({
       ...(exhausted ? { status: "failed" } : {}),
       nextAttemptAt: Date.now() + 60000,
       error: exhausted
-        ? "AWS no confirmó el arranque tras cinco intentos. Revisa la configuración."
-        : "AWS no confirmó el arranque. Se reintentará la misma solicitud.",
+        ? "La descarga no pudo iniciarse después de cinco intentos. Pide al administrador que revise la conexión."
+        : "La descarga aún no pudo iniciarse. Se volverá a intentar automáticamente.",
     });
     if (exhausted) {
       const run = await ctx.db.get(runId);
@@ -138,7 +138,7 @@ export const launchError = internalMutation({
           status: "failed",
           coverageStatus: "blocked",
           completedAt: Date.now(),
-          error: "AWS no pudo iniciar el ejecutor.",
+          error: "No se pudo iniciar la descarga automática.",
         });
     }
   },
@@ -181,7 +181,9 @@ export const stopped = internalMutation({
       return;
     await ctx.db.patch(launch._id, {
       status: "stopped",
-      error: timeout ? "El ejecutor excedió el tiempo permitido." : undefined,
+      error: timeout
+        ? "La descarga tardó más de lo permitido y se detuvo."
+        : undefined,
     });
     const run = await ctx.db.get(runId);
     if (!run || !["queued", "running"].includes(run.status)) return;
@@ -199,8 +201,8 @@ export const stopped = internalMutation({
       error: uncertain
         ? "No se confirmó la solicitud. Revisa Mis reportes en Vendty antes de continuar."
         : exhausted
-          ? "El ejecutor AWS agotó sus intentos. Revisa la ejecución."
-          : "El ejecutor se detuvo; se reanudará el trabajo.",
+          ? "La descarga falló después de varios intentos. Revisa el estado del reporte y vuelve a intentarlo."
+          : "La descarga se interrumpió y se reanudará automáticamente.",
     });
   },
 });

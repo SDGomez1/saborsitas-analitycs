@@ -44,7 +44,10 @@ export const connect = action({
     } catch {
       throw new ConvexError("No fue posible contactar Vendty.");
     }
-    if (!response.ok) throw new ConvexError("Vendty rechazó las credenciales.");
+    if (!response.ok)
+      throw new ConvexError(
+        "No se pudo entrar a Vendty. Comprueba tu correo y contraseña.",
+      );
     let data;
     try {
       data = await response.json();
@@ -68,8 +71,11 @@ export const connect = action({
 });
 
 export const claim = internalAction({
-  args: {runId:v.optional(v.id('vendtyRuns')),launchToken:v.optional(v.string())},
-  handler: async (ctx,args): Promise<any> => {
+  args: {
+    runId: v.optional(v.id("vendtyRuns")),
+    launchToken: v.optional(v.string()),
+  },
+  handler: async (ctx, args): Promise<any> => {
     const run = await ctx.runMutation(internal.vendty.claim, {
       lease: randomUUID(),
       ...args,

@@ -41,7 +41,9 @@ export default function PasswordSettings() {
       setCurrent("");
       setNext("");
       setConfirmation("");
-      setMessage("Contraseña actualizada. Las demás sesiones se han cerrado.");
+      setMessage(
+        "Contraseña actualizada. Tendrás que iniciar sesión de nuevo en los otros navegadores o dispositivos.",
+      );
     } catch {
       setError(
         "No se pudo cambiar la contraseña. Comprueba los datos e inténtalo de nuevo.",
@@ -55,7 +57,10 @@ export default function PasswordSettings() {
       <div className="cloud-section-title">
         <div>
           <h2>Seguridad de tu cuenta</h2>
-          <p>Cambia tu contraseña y cierra las demás sesiones.</p>
+          <p>
+            Elige una contraseña de al menos 10 caracteres. Al cambiarla, se
+            cerrará tu sesión en otros navegadores o dispositivos.
+          </p>
         </div>
       </div>
       <form className="cloud-password-form" onSubmit={submit}>
@@ -72,7 +77,7 @@ export default function PasswordSettings() {
           />
         </Label>
         <Label htmlFor="new-password">
-          Nueva contraseña
+          Nueva contraseña (mínimo 10 caracteres)
           <Input
             id="new-password"
             type="password"

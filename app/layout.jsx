@@ -4,8 +4,8 @@ import "./cloud.css";
 import { nextAuth } from "../lib/auth-nextjs.js";
 
 export const metadata = {
-  title: "Sabrositas | Inteligencia de negocio",
-  description: "Reportes conectados, ventas y margen bruto en un solo lugar.",
+  title: "Sabrositas | Análisis de ventas",
+  description: "Consulta tus ventas, productos y reportes en un solo lugar.",
 };
 
 export default function RootLayout({ children }) {
