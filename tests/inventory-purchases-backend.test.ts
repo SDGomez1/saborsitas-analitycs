@@ -1,0 +1,116 @@
+import {afterEach, beforeEach, expect, test, vi} from 'vitest';
+import {createAuthBackend, sessionIdentity} from './auth-helpers';
+import {api, internal} from '../convex/_generated/api';
+import {encryptTokens} from '../lib/gmail-security.mjs';
+import {INVENTORY_QUERY} from '../lib/inventory-order-source.mjs';
+import {parseInventoryOrder} from '../lib/inventory-order-parser.mjs';
+import {sampleHtml, sampleMessage} from './fixtures/inventory-order.mjs';
+
+const email = 'owner@example.test', key = Buffer.alloc(32, 7);
+const putObject = vi.hoisted(() => vi.fn(async () => ({versionId:'v1'})));
+vi.mock('../convex/aws', async original => ({...await original<typeof import('../convex/aws')>(), putObject}));
+
+beforeEach(() => {
+  vi.useFakeTimers({toFake:['Date', 'setTimeout', 'clearTimeout']});
+  vi.setSystemTime(new Date('2026-12-04T20:00:00Z'));
+  putObject.mockClear();
+  for (const [name, value] of Object.entries({AUTH_ALLOWED_EMAILS:email, CONVEX_CLOUD_URL:'https://test.convex.cloud', CONVEX_SITE_URL:'https://test.convex.site', GMAIL_CLIENT_ID:'client', GMAIL_CLIENT_SECRET:'secret', TOKEN_ENCRYPTION_KEY:key.toString('base64')})) vi.stubEnv(name, value);
+});
+afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+
+async function setup() {
+  const t = createAuthBackend();
+  const password = 'A protected test password 483!';
+  const userId = await t.mutation(internal.users.provisionOwner, {email, password});
+  const signedIn = await t.mutation(api.auth.signInWithUsernamePassword, {username:email, password});
+  if (signedIn.status !== 'complete') throw Error('Sign-in failed');
+  const owner = t.withIdentity(sessionIdentity(signedIn.tokens));
+  const businessId = await owner.mutation(api.businesses.create, {name:'Test inventory'});
+  const encryptedTokens = encryptTokens({accessToken:'access', refreshToken:'refresh', expiresAt:Date.now() + 3600000}, key);
+  const connectionId = await t.mutation(internal.gmailData.saveConnection, {businessId, userId, epoch:0, email, encryptedTokens});
+  return {t, owner, businessId, connectionId};
+}
+
+test('received inventory is independent of sales, scoped to its owner and deduplicated by supplier order', async () => {
+  const {t, owner, businessId, connectionId} = await setup();
+  await t.mutation(internal.gmailData.claim, {connectionId, lease:'lease'});
+  const args = {connectionId, lease:'lease', messageId:'first', orderNumber:'38622', order:parseInventoryOrder(sampleHtml, '38622')};
+  const id = await t.mutation(internal.inventoryPurchases.receive, args);
+  expect(await t.mutation(internal.inventoryPurchases.receive, args)).toBe(id);
+  expect(await t.mutation(internal.inventoryPurchases.receive, {...args, messageId:'redelivery'})).toBe(id);
+  const listing = await owner.query(api.inventoryPurchases.list, {businessId, paginationOpts:{numItems:20, cursor:null}});
+  expect(listing.page).toHaveLength(1);
+  expect(listing.page[0]).toMatchObject({status:'received', order:{quantity:60, totalCents:45510000}});
+  expect((await owner.query(api.businesses.current, {}))?.revision).toBe(0);
+  expect(await owner.query(api.imports.list, {businessId})).toEqual([]);
+  await expect(t.query(api.inventoryPurchases.list, {businessId, paginationOpts:{numItems:20, cursor:null}})).rejects.toThrow();
+  const foreignBusiness = await t.run(async ctx => {
+    const ownerId = await ctx.db.insert('users', {email:'other@example.test'});
+    return ctx.db.insert('businesses', {ownerId, name:'Other', timezone:'America/Bogota', revision:0});
+  });
+  await expect(owner.query(api.inventoryPurchases.list, {businessId:foreignBusiness, paginationOpts:{numItems:20, cursor:null}})).rejects.toThrow();
+  await t.mutation(internal.inventoryPurchases.receive, {...args, messageId:'changed', order:{...args.order, customer:'CHANGED'}});
+  const changed = await owner.query(api.inventoryPurchases.list, {businessId, paginationOpts:{numItems:20, cursor:null}});
+  expect(changed.page.filter(row => row.status === 'received')).toHaveLength(1);
+  expect(changed.page.find(row => row.status === 'review')?.error).toContain('datos diferentes');
+  await owner.mutation(api.gmail.disconnect, {businessId});
+  await expect(t.mutation(internal.inventoryPurchases.receive, {...args, messageId:'after-disconnect'})).rejects.toThrow('cancelada');
+  expect((await owner.query(api.inventoryPurchases.list, {businessId, paginationOpts:{numItems:20, cursor:null}})).page).toHaveLength(2);
+});
+
+test('legacy connections reset their cursor once without restricting existing coverage or losing Excel searches', async () => {
+  const {t, connectionId} = await setup();
+  await t.run(ctx => ctx.db.patch(connectionId, {inventoryOrdersEnabled:undefined, query:'has:attachment filename:xlsx', initialSync:false, historyId:'old', syncMode:'history', pageToken:'old-page'}));
+  const first = await t.mutation(internal.gmailData.claim, {connectionId, lease:'first'});
+  expect(first).toMatchObject({inventoryOrdersEnabled:true, initialSync:false, query:`(has:attachment filename:xlsx) OR (${INVENTORY_QUERY})`});
+  expect(first?.historyId).toBeUndefined();
+  expect(first?.pageToken).toBeUndefined();
+  await t.mutation(internal.gmailData.checkpoint, {connectionId, lease:'first', patch:{complete:true, historyId:'new'}});
+  const second = await t.mutation(internal.gmailData.claim, {connectionId, lease:'second'});
+  expect(second?.historyId).toBe('new');
+  expect(second?.initialSync).toBe(false);
+  expect(second?.query).toBe(first?.query);
+  await t.run(ctx => ctx.db.patch(connectionId, {syncLeaseUntil:Date.now() - 1}));
+  await expect(t.mutation(internal.inventoryPurchases.receive, {connectionId, lease:'second', messageId:'expired', orderNumber:'38622', order:parseInventoryOrder(sampleHtml, '38622')})).rejects.toThrow('expiró');
+});
+
+test('full and history sync ingest HTML bodies, isolate malformed emails and preserve Excel imports', async () => {
+  const {t, owner, businessId, connectionId} = await setup();
+  const attachmentMessage = sampleMessage();
+  attachmentMessage.payload.parts[1].body = {size:Buffer.byteLength(sampleHtml), attachmentId:'html-body'} as any;
+  const malformed = sampleMessage(sampleHtml.replace('$ 99000.00', '$ 1.00'));
+  const unrelated = sampleMessage(); unrelated.payload.headers[0].value = 'someone@example.test';
+  const excel = {payload:{parts:[{filename:'report.xlsx', body:{size:3, data:Buffer.from('zip').toString('base64url')}}]}};
+  let history = false;
+  const fetchMock = vi.fn(async (input:string) => {
+    const url = new URL(input), path = url.pathname;
+    if (path.endsWith('/profile')) return Response.json({historyId:'100'});
+    if (path.endsWith('/messages')) {
+      expect(url.searchParams.get('q')).toBe(`((has:attachment filename:xlsx) OR (${INVENTORY_QUERY})) newer_than:30d`);
+      return Response.json({messages:['good', 'bad', 'unrelated', 'excel'].map(id => ({id}))});
+    }
+    if (path.endsWith('/history')) {
+      history = true;
+      expect(url.searchParams.get('startHistoryId')).toBe('100');
+      return Response.json({historyId:'110', history:[{messagesAdded:['redelivery', 'unrelated'].map(id => ({message:{id}}))}]});
+    }
+    if (path.endsWith('/attachments/html-body')) return Response.json({data:Buffer.from(sampleHtml).toString('base64url')});
+    const messages:Record<string, unknown> = {good:attachmentMessage, bad:malformed, unrelated, excel, redelivery:sampleMessage()};
+    const message = messages[path.split('/').at(-1)!];
+    if (message) return Response.json(message);
+    throw Error(`Unexpected request ${path}`);
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  await t.action(internal.gmailActions.syncMailbox, {connectionId});
+  expect(await owner.query(api.gmail.status, {businessId})).toMatchObject({status:'connected'});
+  const purchases = await owner.query(api.inventoryPurchases.list, {businessId, paginationOpts:{numItems:20, cursor:null}});
+  expect(purchases.page).toHaveLength(2);
+  expect(purchases.page.find(row => row.messageId === 'good')?.status).toBe('received');
+  expect(purchases.page.find(row => row.messageId === 'bad')?.status).toBe('review');
+  expect(await owner.query(api.imports.list, {businessId})).toMatchObject([{filename:'report.xlsx', source:'gmail', status:'queued'}]);
+  expect(putObject).toHaveBeenCalledTimes(1);
+  await t.action(internal.gmailActions.syncMailbox, {connectionId});
+  expect(history).toBe(true);
+  expect((await owner.query(api.inventoryPurchases.list, {businessId, paginationOpts:{numItems:20, cursor:null}})).page).toHaveLength(2);
+  expect((await t.query(internal.gmailData.connection, {connectionId}))?.historyId).toBe('110');
+});

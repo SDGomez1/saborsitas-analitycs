@@ -6,6 +6,8 @@ import {internalAction} from "./_generated/server";
 import {internal} from "./_generated/api";
 import {putObject,objectPrefix,MAX_FILE_BYTES,XLSX_TYPE} from "./aws";
 import {decryptTokens,encryptTokens,excelAttachments,tokenKey} from "../lib/gmail-security.mjs";
+import {inventoryOrderNumber} from "../lib/inventory-order-source.mjs";
+import {InventoryOrderError,MAX_ORDER_BYTES,orderHtmlPart,decodeOrderBody,parseInventoryOrder} from "../lib/inventory-order-parser.mjs";
 
 const SCOPE="https://www.googleapis.com/auth/gmail.readonly";
 const API="https://gmail.googleapis.com/gmail/v1/users/me";
@@ -74,7 +76,7 @@ export const syncMailbox=internalAction({args:{connectionId:v.id("gmailConnectio
     }
     if(mode==="full"){
       if(!baseline)baseline=(await google(`${API}/profile`,tokens.accessToken)).historyId;
-      const params=new URLSearchParams({q:`${connection.query}${connection.initialSync?" newer_than:30d":""}`,maxResults:"10"});
+      const params=new URLSearchParams({q:`(${connection.query})${connection.initialSync?" newer_than:30d":""}`,maxResults:"10"});
       if(pageToken)params.set("pageToken",pageToken);
       page=await google(`${API}/messages?${params}`,tokens.accessToken);
     }
@@ -82,6 +84,22 @@ export const syncMailbox=internalAction({args:{connectionId:v.id("gmailConnectio
     for(const messageId of ids){
       let message:any;
       try{message=await google(`${API}/messages/${encodeURIComponent(messageId)}?format=full`,tokens.accessToken);}catch(error){if(error instanceof GmailError&&error.status===404)continue;throw error;}
+      const orderNumber=inventoryOrderNumber(message.payload);
+      if(orderNumber){
+        let order,parseError;
+        try{
+          const part=orderHtmlPart(message.payload);
+          if(!part)throw new InventoryOrderError("El correo del pedido no contiene el detalle HTML esperado.");
+          if(!Number.isSafeInteger(part.size)||part.size<=0||part.size>MAX_ORDER_BYTES)throw new InventoryOrderError("El contenido del pedido está vacío o supera 1 MB.");
+          const body=part.data?part:part.attachmentId?await google(`${API}/messages/${encodeURIComponent(messageId)}/attachments/${encodeURIComponent(part.attachmentId)}`,tokens.accessToken):{};
+          order=parseInventoryOrder(decodeOrderBody(part,body.data),orderNumber);
+        }catch(error){
+          if(!(error instanceof InventoryOrderError))throw error;
+          parseError=error.message;
+        }
+        await ctx.runMutation(internal.inventoryPurchases.receive,{connectionId,lease,messageId,orderNumber,order,error:parseError});
+        continue;
+      }
       for(const attachment of excelAttachments(message.payload)){
         const active=await ctx.runQuery(internal.gmailData.connection,{connectionId});
         if(!active||active.syncLeaseToken!==lease||(active.syncLeaseUntil??0)<=Date.now())return;

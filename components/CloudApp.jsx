@@ -31,6 +31,7 @@ import { useAuthActions } from "@convex-dev/auth/react";
 import { api } from "../convex/_generated/api";
 import PasswordSettings from "./PasswordSettings.jsx";
 import VendtyConnection from "./VendtyConnection.jsx";
+import InventoryPurchases from "./InventoryPurchases.jsx";
 import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import RestaurantOverview, {
@@ -76,7 +77,7 @@ const statuses = {
 };
 const gmailStatuses = {
   connected: "Conectado",
-  syncing: "Buscando reportes",
+  syncing: "Buscando correos",
   reconnect: "Necesita renovar el permiso de Gmail",
   error: "Revisar conexión",
 };
@@ -86,6 +87,7 @@ const views = [
   ["baskets", "Compras conjuntas"],
   ["invoices", "Facturas"],
   ["imports", "Reportes"],
+  ["inventory", "Compras de inventario"],
   ["connections", "Conexiones"],
 ];
 const viewIcons = {
@@ -94,6 +96,7 @@ const viewIcons = {
   baskets: ShoppingBasket,
   invoices: ReceiptText,
   imports: Files,
+  inventory: Boxes,
   connections: Plug,
 };
 const viewHeadings = {
@@ -121,6 +124,7 @@ const viewHeadings = {
     "Conexiones y actualizaciones",
     "Conecta Vendty o Gmail para mantener tus ventas al día.",
   ],
+  inventory: ["Compras de inventario", "Consulta los pedidos recibidos y sus costos de compra."],
 };
 
 function margin(profit, net) {
@@ -846,6 +850,7 @@ function Workspace({ business, settings }) {
             {view === "connections" && (
               <Connections businessId={business._id} settings={settings} />
             )}
+            {view === "inventory" && <InventoryPurchases businessId={business._id} />}
           </div>
           <footer className="cloud-footer">
             <span>
@@ -1526,10 +1531,10 @@ function Connections({ businessId, settings }) {
         <div className="cloud-section-title">
           <div>
             <span className="cloud-eyebrow">FUENTES CONECTADAS</span>
-            <h2>Reportes por Gmail</h2>
+            <h2>Pedidos y reportes por Gmail</h2>
             <p>
-              Conecta tu correo para traer los reportes de ventas que recibes
-              como archivos Excel adjuntos.
+              Conecta tu correo para importar las confirmaciones de pedidos de
+              Sabrositas como inventario recibido y los reportes de ventas en Excel.
             </p>
           </div>
           <Badge
@@ -1554,16 +1559,14 @@ function Connections({ businessId, settings }) {
                   <dd>{gmail.email}</dd>
                 </div>
                 <div>
-                  <dt>Última búsqueda de reportes</dt>
+                  <dt>Última búsqueda de correos</dt>
                   <dd>{dateTime(gmail.lastSyncAt)}</dd>
                 </div>
                 <div>
                   <dt>Qué correos se revisan</dt>
                   <dd>
-                    {!gmail.query ||
-                    gmail.query === "has:attachment filename:xlsx"
-                      ? "Correos con archivos Excel adjuntos (.xlsx)"
-                      : gmail.query}
+                    Confirmaciones de pedido de Sabrositas enviadas por
+                    noreply@mailer.ww-api.com y reportes Excel adjuntos (.xlsx).
                   </dd>
                 </div>
                 <div>
@@ -1585,12 +1588,12 @@ function Connections({ businessId, settings }) {
                     run(async () => {
                       await sync({ businessId });
                       setMessage(
-                        "Búsqueda solicitada. Los archivos encontrados aparecerán en Reportes. El estado se actualizará aquí.",
+                        "Búsqueda solicitada. Los pedidos aparecerán en Compras de inventario y los archivos Excel en Reportes.",
                       );
                     })
                   }
                 >
-                  Buscar reportes ahora
+                  Buscar correos ahora
                 </Button>
                 <Button
                   variant="outline"
