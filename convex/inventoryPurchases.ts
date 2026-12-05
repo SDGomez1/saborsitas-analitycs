@@ -1,8 +1,29 @@
-import {v} from 'convex/values';
+import {v, ConvexError} from 'convex/values';
 import {paginationOptsValidator} from 'convex/server';
 import {internalMutation, query} from './_generated/server';
 import {requireBusiness} from './access';
 import {inventoryOrder} from '../lib/inventory-order-fields';
+import {buildInventoryInsights, validateInventoryRange} from '../lib/inventory-insights.mjs';
+import {addDays, businessDay} from '../lib/vendty-schedule.mjs';
+
+export const dashboard = query({
+  args:{businessId:v.id('businesses'), from:v.optional(v.string()), to:v.optional(v.string())},
+  handler:async(ctx, {businessId, from, to}) => {
+    await requireBusiness(ctx, businessId);
+    const [latest, review] = await Promise.all([
+      ctx.db.query('inventoryPurchases').withIndex('by_business_status_date', q => q.eq('businessId', businessId).eq('status', 'received')).order('desc').first(),
+      ctx.db.query('inventoryPurchases').withIndex('by_business_status_date', q => q.eq('businessId', businessId).eq('status', 'review')).first()
+    ]);
+    const end = to ?? latest?.order?.confirmedAt.slice(0, 10) ?? businessDay();
+    let start:string;
+    try { validateInventoryRange(end, end); start = from ?? addDays(end, -89); validateInventoryRange(start, end); }
+    catch (error) { throw new ConvexError(error instanceof Error ? error.message : 'Fechas inválidas.'); }
+    const result = await ctx.db.query('inventoryPurchases').withIndex('by_business_status_date', q => q.eq('businessId', businessId).eq('status', 'received').gte('order.confirmedAt', `${start}T00:00:00`).lte('order.confirmedAt', `${end}T23:59:59`))
+      .paginate({numItems:1001, cursor:null, maximumBytesRead:4 * 1024 * 1024});
+    if (!result.isDone || result.page.length > 1000 || result.pageStatus === 'SplitRequired') return {from:start, to:end, hasReview:!!review, data:null, error:'Este período contiene demasiados datos. Acorta las fechas para calcular métricas completas.'};
+    return {from:start, to:end, hasReview:!!review, error:null, data:buildInventoryInsights(result.page, {from:start, to:end})};
+  }
+});
 
 export const list = query({
   args:{businessId:v.id('businesses'), paginationOpts:paginationOptsValidator},

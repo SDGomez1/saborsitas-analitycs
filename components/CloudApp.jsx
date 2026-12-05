@@ -81,14 +81,24 @@ const gmailStatuses = {
   reconnect: "Necesita renovar el permiso de Gmail",
   error: "Revisar conexión",
 };
-const views = [
-  ["summary", "Resumen"],
-  ["products", "Productos"],
-  ["baskets", "Compras conjuntas"],
-  ["invoices", "Facturas"],
-  ["imports", "Reportes"],
-  ["inventory", "Compras de inventario"],
-  ["connections", "Conexiones"],
+const navigationGroups = [
+  {
+    label: "Datos",
+    views: [
+      ["summary", "Resumen"],
+      ["products", "Productos"],
+      ["baskets", "Compras conjuntas"],
+      ["invoices", "Facturas"],
+      ["inventory", "Compras de inventario"],
+    ],
+  },
+  {
+    label: "Configuración",
+    views: [
+      ["imports", "Reportes"],
+      ["connections", "Conexiones"],
+    ],
+  },
 ];
 const viewIcons = {
   summary: ChartColumn,
@@ -362,21 +372,33 @@ function CreateBusiness() {
 function WorkspaceNavigation({ view, onSelect }) {
   return (
     <nav className="cloud-navigation" aria-label="Secciones del negocio">
-      {views.map(([key, label]) => {
-        const Icon = viewIcons[key];
-        return (
-          <Button
-            key={key}
-            variant="ghost"
-            aria-current={view === key ? "page" : undefined}
-            aria-controls="workspace-content"
-            onClick={() => onSelect(key)}
-          >
-            <Icon aria-hidden="true" />
-            {label}
-          </Button>
-        );
-      })}
+      {navigationGroups.map((group) => (
+        <div
+          className="cloud-navigation-group"
+          role="group"
+          aria-label={group.label}
+          key={group.label}
+        >
+          <span className="cloud-navigation-label" aria-hidden="true">
+            {group.label}
+          </span>
+          {group.views.map(([key, label]) => {
+            const Icon = viewIcons[key];
+            return (
+              <Button
+                key={key}
+                variant="ghost"
+                aria-current={view === key ? "page" : undefined}
+                aria-controls="workspace-content"
+                onClick={() => onSelect(key)}
+              >
+                <Icon aria-hidden="true" />
+                {label}
+              </Button>
+            );
+          })}
+        </div>
+      ))}
     </nav>
   );
 }
@@ -1535,6 +1557,10 @@ function Connections({ businessId, settings }) {
             <p>
               Conecta tu correo para importar las confirmaciones de pedidos de
               Sabrositas como inventario recibido y los reportes de ventas en Excel.
+            </p>
+            <p>
+              Sincronización automática cada lunes a las 8:00 a. m., hora de
+              Bogotá. También puedes buscar correos en cualquier momento.
             </p>
           </div>
           <Badge

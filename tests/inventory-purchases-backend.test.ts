@@ -114,3 +114,54 @@ test('full and history sync ingest HTML bodies, isolate malformed emails and pre
   expect((await owner.query(api.inventoryPurchases.list, {businessId, paginationOpts:{numItems:20, cursor:null}})).page).toHaveLength(2);
   expect((await t.query(internal.gmailData.connection, {connectionId}))?.historyId).toBe('110');
 });
+
+test('inventory dashboard aggregates beyond list pagination using confirmation dates and enforces access', async () => {
+  const {t, owner, businessId} = await setup();
+  const order = parseInventoryOrder(sampleHtml, '38622');
+  await t.run(async ctx => {
+    for (let i = 0; i < 25; i++) await ctx.db.insert('inventoryPurchases', {businessId, mailbox:email, messageId:`m${i}`, orderNumber:String(i), status:'received', createdAt:0, order:{...order, orderNumber:String(i)}});
+    await ctx.db.insert('inventoryPurchases', {businessId, mailbox:email, messageId:'review', orderNumber:'review', status:'review', createdAt:Date.now(), order, error:'Review'});
+    await ctx.db.insert('inventoryPurchases', {businessId, mailbox:email, messageId:'old', orderNumber:'old', status:'received', createdAt:Date.now(), order:{...order, orderNumber:'old', confirmedAt:'2026-11-01T22:14:00'}});
+  });
+  const args = {businessId, from:'2026-12-01', to:'2026-12-31'};
+  const result = await owner.query(api.inventoryPurchases.dashboard, args);
+  expect(result.error).toBeNull();
+  expect(result.hasReview).toBe(true);
+  expect(result.data).toMatchObject({orderCount:25, quantity:'1500', total:'11377500000000'});
+  const defaultRange = await owner.query(api.inventoryPurchases.dashboard, {businessId});
+  expect(defaultRange.to).toBe('2026-12-02');
+  expect(defaultRange.data?.orderCount).toBe(26);
+  expect((await owner.query(api.inventoryPurchases.dashboard, {...args, from:'2026-12-03'})).data?.orderCount).toBe(0);
+  await expect(t.query(api.inventoryPurchases.dashboard, args)).rejects.toThrow();
+  const foreignBusiness = await t.run(async ctx => {
+    const ownerId = await ctx.db.insert('users', {email:'other@example.test'});
+    return ctx.db.insert('businesses', {ownerId, name:'Other', timezone:'America/Bogota', revision:0});
+  });
+  await expect(owner.query(api.inventoryPurchases.dashboard, {...args, businessId:foreignBusiness})).rejects.toThrow();
+  for (const bad of [{to:'invalid'}, {from:'2026-02-30'}, {from:'2024-01-01'}, {from:'2027-01-01'}]) await expect(owner.query(api.inventoryPurchases.dashboard, {...args, ...bad})).rejects.toThrow();
+  await expect(owner.query(api.inventoryPurchases.dashboard, {businessId, to:'invalid'})).rejects.toThrow('fechas válidas');
+  expect((await owner.query(api.businesses.current, {}))?.revision).toBe(0);
+});
+
+test('inventory dashboard refuses partial totals when the result exceeds its row budget', async () => {
+  const {t, owner, businessId} = await setup();
+  const order = parseInventoryOrder(sampleHtml, '38622');
+  await t.run(async ctx => {
+    for (let i = 0; i < 1001; i++) await ctx.db.insert('inventoryPurchases', {businessId, mailbox:email, messageId:`m${i}`, orderNumber:String(i), status:'received', createdAt:0, order:{...order, orderNumber:String(i)}});
+  });
+  const result = await owner.query(api.inventoryPurchases.dashboard, {businessId, from:'2026-12-01', to:'2026-12-31'});
+  expect(result.data).toBeNull();
+  expect(result.error).toContain('Acorta las fechas');
+});
+
+test('inventory dashboard refuses partial totals when large orders reach its byte budget', async () => {
+  const {t, owner, businessId} = await setup();
+  const order = parseInventoryOrder(sampleHtml, '38622');
+  const largeItems = [{...order.items[0], options:'x'.repeat(600000)}];
+  await t.run(async ctx => {
+    for (let i = 0; i < 10; i++) await ctx.db.insert('inventoryPurchases', {businessId, mailbox:email, messageId:`m${i}`, orderNumber:String(i), status:'received', createdAt:0, order:{...order, items:largeItems, orderNumber:String(i)}});
+  });
+  const result = await owner.query(api.inventoryPurchases.dashboard, {businessId, from:'2026-12-01', to:'2026-12-31'});
+  expect(result.data).toBeNull();
+  expect(result.error).toContain('Acorta las fechas');
+});

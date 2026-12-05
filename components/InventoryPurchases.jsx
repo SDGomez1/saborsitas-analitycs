@@ -1,6 +1,8 @@
 "use client";
 
 import { usePaginatedQuery } from "convex/react";
+import { useState } from "react";
+import InventoryDashboard from "./InventoryDashboard.jsx";
 import { api } from "../convex/_generated/api";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -21,7 +23,7 @@ const money = new Intl.NumberFormat("es-CO", {
 });
 const amount = (cents) => money.format(cents / 100);
 
-export default function InventoryPurchases({ businessId }) {
+function InventoryOrderList({ businessId }) {
   const { results, status, loadMore } = usePaginatedQuery(
     api.inventoryPurchases.list,
     { businessId },
@@ -168,5 +170,38 @@ export default function InventoryPurchases({ businessId }) {
         </Button>
       )}
     </div>
+  );
+}
+
+export default function InventoryPurchases({ businessId }) {
+  const [view, setView] = useState("metrics");
+  return (
+    <>
+      <div
+        className="mb-4 flex flex-wrap gap-2"
+        role="group"
+        aria-label="Vista de compras de inventario"
+      >
+        <Button
+          variant={view === "metrics" ? "default" : "outline"}
+          aria-pressed={view === "metrics"}
+          onClick={() => setView("metrics")}
+        >
+          Métricas y proyecciones
+        </Button>
+        <Button
+          variant={view === "orders" ? "default" : "outline"}
+          aria-pressed={view === "orders"}
+          onClick={() => setView("orders")}
+        >
+          Pedidos individuales
+        </Button>
+      </div>
+      {view === "metrics" ? (
+        <InventoryDashboard businessId={businessId} />
+      ) : (
+        <InventoryOrderList businessId={businessId} />
+      )}
+    </>
   );
 }

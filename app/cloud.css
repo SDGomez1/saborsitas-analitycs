@@ -1006,7 +1006,7 @@
   overflow-wrap: anywhere;
   font-size: 20px;
 }
-.cloud-mobile-menu .cloud-navigation {
+.cloud-mobile-menu .cloud-navigation-group {
   gap: 8px;
 }
 .cloud-mobile-menu .cloud-navigation button {
@@ -1021,6 +1021,7 @@
   position: sticky;
   top: 76px;
   display: grid;
+  grid-template-rows: auto 1fr auto;
   align-content: start;
   gap: 24px;
   min-height: calc(100dvh - 76px);
@@ -1048,7 +1049,26 @@
 .cloud-navigation {
   display: flex;
   flex-direction: column;
+  flex: 1;
+  gap: 24px;
+}
+.cloud-navigation-group {
+  display: flex;
+  flex-direction: column;
   gap: 6px;
+}
+.cloud-navigation-group:last-child {
+  margin-top: auto;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+}
+.cloud-navigation-label {
+  padding: 0 12px 6px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 1px;
+  text-transform: uppercase;
 }
 .cloud-navigation button {
   justify-content: flex-start;
@@ -1062,9 +1082,6 @@
   color: var(--primary);
   font-weight: 700;
   box-shadow: inset 3px 0 var(--primary);
-}
-.cloud-navigation button:nth-child(5) {
-  margin-top: 18px;
 }
 .cloud-sidebar-note {
   margin: 0;
