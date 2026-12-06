@@ -40,8 +40,13 @@
   --muted-foreground: #666666;
   --accent: #eeeeee;
   --border: #e5e5e5;
-  --chart-current: #525252;
-  --chart-previous: #8a8a8a;
+  --chart-1: #3454ed;
+  --chart-2: #7850a8;
+  --chart-3: #438582;
+  --chart-4: #a37c43;
+  --chart-5: #6685a3;
+  --chart-current: var(--chart-1);
+  --chart-previous: #9ba8e8;
   --gain: #15803d;
   --gain-background: #f0fdf4;
   --gain-border: #bbf7d0;

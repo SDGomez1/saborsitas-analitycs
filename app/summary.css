@@ -4,39 +4,16 @@
   margin-bottom: 28px;
   min-width: 0;
 }
-.summary-toolbar,
 .summary-chart-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
 }
-.summary-toolbar h2 {
-  font-size: 18px;
-  font-weight: 650;
-  margin: 0 0 5px;
-}
-.summary-toolbar p,
-.summary-comparison-range,
 .summary-coverage {
   color: var(--muted-foreground);
   font-size: 12px;
   line-height: 1.6;
-}
-.summary-compare {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  cursor: pointer;
-}
-.summary-compare input {
-  accent-color: var(--summary-current);
-  width: 16px;
-  height: 16px;
-}
-.summary-comparison-range {
-  margin: 10px 0 14px;
 }
 .summary-metrics {
   display: grid;
@@ -45,6 +22,7 @@
   margin-top: 16px;
 }
 .summary-metric {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -52,7 +30,7 @@
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: 8px;
-  overflow: hidden;
+  overflow: visible;
   text-align: left;
   transition:
     border-color 0.15s,
@@ -66,7 +44,9 @@
   box-shadow: 0 0 0 1px
     color-mix(in srgb, var(--summary-current) 15%, transparent);
 }
-.summary-metric:focus-visible,
+.summary-trends button:focus-visible,
+.summary-trends summary:focus-visible,
+.summary-spark:focus-within,
 .summary-main-chart:focus-within,
 .summary-hour-chart:focus-within {
   outline: 2px solid var(--summary-current);
@@ -134,18 +114,18 @@
   width: 100%;
   margin-top: auto;
   padding-top: 8px;
-  pointer-events: none;
 }
 .summary-coverage {
   margin: 12px 0 20px;
 }
 .summary-chart-card {
+  position: relative;
   display: block;
   padding: 0;
   gap: 0;
   border-radius: 8px;
   box-shadow: none;
-  overflow: hidden;
+  overflow: visible;
   margin-top: 18px;
 }
 .summary-chart-heading {
@@ -177,7 +157,8 @@
   font-size: 11px;
   color: var(--muted-foreground);
 }
-.summary-legend span {
+.summary-legend span,
+.summary-legend button {
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -253,27 +234,190 @@
   padding: 14px 20px;
   color: var(--muted-foreground);
 }
-.summary-table > div {
+.summary-value-table {
   max-height: 350px;
   overflow: auto;
+  font-size: 12px;
 }
-.summary-table table {
+.summary-value-table table {
   width: 100%;
   border-collapse: collapse;
   text-align: left;
 }
-.summary-table th,
-.summary-table td {
+.summary-value-table th,
+.summary-value-table td {
   padding: 10px 18px;
   border-top: 1px solid var(--border);
   white-space: nowrap;
 }
-.summary-table tbody th {
+.summary-value-table tbody th {
   font-weight: 450;
 }
-.summary-table caption {
+.summary-value-table caption {
   padding: 10px;
   text-align: left;
+}
+.summary-period-context,
+.summary-freshness {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.summary-period-context p {
+  margin: 0;
+}
+.summary-freshness {
+  margin-top: 16px;
+}
+.summary-metric-title > button,
+.summary-metric-select {
+  color: inherit;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+}
+.summary-metric-title > button {
+  flex: 1;
+  font: inherit;
+}
+.summary-metric-select {
+  width: 100%;
+}
+.summary-prior {
+  display: block;
+}
+.summary-help > summary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  list-style: none;
+  border-radius: 4px;
+}
+.summary-help > summary::-webkit-details-marker {
+  display: none;
+}
+.summary-help[open] > summary {
+  background: var(--muted);
+  color: var(--foreground);
+}
+.summary-help > div {
+  position: absolute;
+  z-index: 50;
+  left: 8px;
+  width: calc(100% - 16px);
+  max-width: 360px;
+  padding: 12px;
+  margin-top: 6px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--card);
+  color: var(--muted-foreground);
+  box-shadow: 0 4px 18px rgb(0 0 0 / 0.08);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.6;
+}
+.summary-help p + p {
+  margin-top: 8px;
+}
+.summary-chart-title,
+.summary-chart-actions,
+.summary-chart-types {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.summary-chart-title h3 {
+  margin: 0;
+}
+.summary-chart-actions {
+  flex-wrap: wrap;
+}
+.summary-chart-types {
+  gap: 2px;
+  border: 1px solid var(--border);
+  padding: 2px;
+  border-radius: 6px;
+}
+.summary-chart-types button {
+  height: 28px;
+  padding: 0 8px;
+  font-size: 11px;
+}
+.summary-legend button {
+  padding: 4px 6px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  color: var(--foreground);
+  cursor: pointer;
+}
+.summary-legend button[aria-pressed="false"] {
+  color: var(--muted-foreground);
+  text-decoration: line-through;
+  opacity: 0.55;
+}
+.summary-legend button:hover:not(:disabled) {
+  background: var(--muted);
+}
+.summary-legend button:disabled {
+  cursor: default;
+}
+.summary-tooltip small,
+.summary-value-table small {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted-foreground);
+}
+.summary-spark-tooltip {
+  min-width: 130px;
+  font-size: 11px;
+  padding: 8px;
+}
+.summary-breakdown-track {
+  display: block;
+  height: 4px;
+  max-width: 220px;
+  min-width: 80px;
+  margin-top: 7px;
+  background: var(--muted);
+  border-radius: 3px;
+}
+.summary-breakdown-track i {
+  display: block;
+  height: 100%;
+  background: var(--summary-current);
+  border-radius: inherit;
+}
+.summary-value-table tr:nth-child(5n + 2) .summary-breakdown-track i {
+  background: var(--chart-2);
+}
+.summary-value-table tr:nth-child(5n + 3) .summary-breakdown-track i {
+  background: var(--chart-3);
+}
+.summary-value-table tr:nth-child(5n + 4) .summary-breakdown-track i {
+  background: var(--chart-4);
+}
+.summary-value-table tr:nth-child(5n + 5) .summary-breakdown-track i {
+  background: var(--chart-5);
+}
+.summary-chart-footer {
+  padding: 8px 16px;
+  border-top: 1px solid var(--border);
+}
+.summary-caption {
+  color: var(--muted-foreground);
+  font-size: 12px;
 }
 @media (max-width: 1250px) {
   .summary-metrics {
@@ -281,7 +425,6 @@
   }
 }
 @media (max-width: 700px) {
-  .summary-toolbar,
   .summary-chart-heading {
     align-items: flex-start;
     flex-direction: column;

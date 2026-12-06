@@ -9,7 +9,7 @@ function validate(args:any){
   if(args.from>args.to)throw new ConvexError('Rango de fechas inválido');
   if(args.hour&&!/^(0[0-9]|1[0-9]|2[0-3])$/.test(args.hour))throw new ConvexError('Hora inválida');
 }
-export const dashboard=query({args:{...filters,includeCoverage:v.optional(v.boolean())},handler:async(ctx,args)=>{
+export const dashboard=query({args:{...filters,includeCoverage:v.optional(v.boolean()),breakdown:v.optional(v.union(v.literal('warehouse'),v.literal('payment')))},handler:async(ctx,args)=>{
   const business=await requireBusiness(ctx,args.businessId);validate(args);
   let headers:any[]=[];let facts:any[]=[];let error:string|undefined;
   if(business.activeImportId){
@@ -18,8 +18,15 @@ export const dashboard=query({args:{...filters,includeCoverage:v.optional(v.bool
     if(headers.length>10000||facts.length>12000){error='Selecciona un período más corto para consultar este volumen de datos.';headers=[];facts=[];}
   }
   const data=summarizeAnalytics(headers.map(r=>r.data),facts.map(r=>r.data),{...args,hour:args.hour??'',warehouse:args.warehouse??'',payment:args.payment??'',scope:args.scope??'all'});
-  const ledger=args.includeCoverage?await ctx.db.query('vendtyCoverage').withIndex('by_business',q=>q.eq('businessId',args.businessId)).unique():null;
-  return {...data,error,...(args.includeCoverage?{observedDays:[...new Set(headers.map(r=>r.day))],confirmedRanges:ledger?.ranges??[]}:{}),invoiceCount:data.count,daily:data.daily.map((r:any)=>({...r,invoiceCount:r.count})),hourly:data.hourly.map((r:any)=>({...r,invoiceCount:r.count})),baskets:data.baskets.map((r:any)=>({...r,labels:r.names})),warehouses:[...new Set(headers.map(r=>r.data.warehouse))].sort(),paymentsOptions:[...new Set(headers.map(r=>r.data.payment))].sort(),from:business.from??args.from,to:business.to??args.to,revision:business.revision,coverage:'Fechas observadas en los reportes. Los días sin registros no confirman ausencia de ventas.'};
+  const [ledger,gmail,inventory,activeImport]=args.includeCoverage?await Promise.all([
+    ctx.db.query('vendtyCoverage').withIndex('by_business',q=>q.eq('businessId',args.businessId)).unique(),
+    ctx.db.query('gmailConnections').withIndex('by_business',q=>q.eq('businessId',args.businessId)).unique(),
+    ctx.db.query('inventorySettings').withIndex('by_business',q=>q.eq('businessId',args.businessId)).unique(),
+    business.activeImportId?ctx.db.get(business.activeImportId):null
+  ]):[null,null,null,null];
+  const coverageEnd=ledger?.ranges.reduce((latest,range)=>range.to>latest?range.to:latest,'');
+  const salesThrough=Math.max(inventory?.salesThrough??0,coverageEnd?Date.parse(`${coverageEnd}T00:00:00-05:00`)+86400000:0)||null;
+  return {...data,error,...(args.includeCoverage?{observedDays:[...new Set(headers.map(r=>r.day))],confirmedRanges:ledger?.ranges??[],freshness:{gmailLastSyncAt:gmail?.lastSyncAt??null,gmailStatus:gmail?.status??null,salesThrough,salesCoverageUpdatedAt:ledger?.updatedAt??null,salesImportCreatedAt:activeImport?.createdAt??null,salesSource:activeImport?.source??null}}:{}),invoiceCount:data.count,daily:data.daily.map((r:any)=>({...r,invoiceCount:r.count})),hourly:data.hourly.map((r:any)=>({...r,invoiceCount:r.count})),baskets:data.baskets.map((r:any)=>({...r,labels:r.names})),warehouses:[...new Set(headers.map(r=>r.data.warehouse))].sort(),paymentsOptions:[...new Set(headers.map(r=>r.data.payment))].sort(),from:business.from??args.from,to:business.to??args.to,revision:business.revision,coverage:'Fechas observadas en los reportes. Los días sin registros no confirman ausencia de ventas.'};
 }});
 export const invoices=query({args:{...filters,cursor:v.optional(v.string())},handler:async(ctx,args)=>{
   const business=await requireBusiness(ctx,args.businessId);validate(args);

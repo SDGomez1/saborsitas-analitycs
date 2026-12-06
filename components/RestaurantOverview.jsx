@@ -340,6 +340,7 @@ export function BasketInsight({ data, onExplore }) {
 
 export default function RestaurantOverview({
   businessId,
+  summaryOptions,
   data,
   filters,
   onExplore,
@@ -355,7 +356,10 @@ export default function RestaurantOverview({
       : Math.min(100, Math.max(0, insight.costShare * 100));
   return (
     <div className="restaurant-overview">
-      <SummaryTrends {...{ businessId, data, filters, onExplore }} />
+      <SummaryTrends
+        {...{ businessId, data, filters, onExplore }}
+        options={summaryOptions}
+      />
       <div className="restaurant-context">
         <Badge variant="secondary">
           {filters.scope === "external"

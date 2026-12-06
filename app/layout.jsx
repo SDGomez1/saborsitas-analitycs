@@ -3,6 +3,7 @@ import "./globals.css";
 import "./cloud.css";
 import "./restaurant.css";
 import "./summary.css";
+import "./summary-toolbar.css";
 import { nextAuth } from "../lib/auth-nextjs.js";
 
 export const metadata = {

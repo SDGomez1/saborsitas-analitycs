@@ -143,14 +143,14 @@
 }
 .restaurant-cost-track {
   height: 18px;
-  background: var(--primary);
+  background: var(--chart-3);
   border-radius: 6px;
   overflow: hidden;
 }
 .restaurant-cost-track span {
   height: 100%;
   display: block;
-  background: var(--chart-previous);
+  background: var(--chart-2);
   border-right: 3px solid white;
 }
 .restaurant-cost dl {

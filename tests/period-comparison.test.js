@@ -6,6 +6,7 @@ import {
   comparisonReady,
   metricValue,
   relativeChange,
+  groupedComparison,
 } from "../lib/period-comparison.mjs";
 
 test("comparison uses an immediately preceding equal-length inclusive period across leap days", () => {
@@ -20,6 +21,123 @@ test("comparison uses an immediately preceding equal-length inclusive period acr
     days: 1,
   });
   assert.throws(() => previousPeriod("2026-12-04", "2026-12-03"));
+});
+
+const periodData = (days, extra = {}) => ({
+  daily: days.map(([day, count, gross]) => ({
+    day,
+    count,
+    gross: String(gross),
+    net: String(gross),
+    quantity: count / 4,
+  })),
+  observedDays: days.map(([day]) => day),
+  ...extra,
+});
+
+test("weekly buckets use calendar boundaries and compare equal relative spans", () => {
+  const current = periodData([
+    ["2026-11-29", 1, 100],
+    ["2026-11-30", 2, 600],
+    ["2026-12-01", 1, 100],
+    ["2026-12-02", 0, 0],
+  ]);
+  const previous = periodData([
+    ["2026-11-25", 1, 50],
+    ["2026-11-26", 1, 100],
+    ["2026-11-27", 3, 900],
+    ["2026-11-28", 0, 0],
+  ]);
+  const rows = groupedComparison(
+    current,
+    previous,
+    "average",
+    "week",
+    "2026-12-05",
+  );
+  assert.equal(rows.length, 2);
+  assert.deepEqual(rows[0], {
+    day: "2026-11-29",
+    endDay: "2026-11-29",
+    previousDay: "2026-11-25",
+    previousEndDay: "2026-11-25",
+    currentValue: 100n,
+    previousValue: 50n,
+    partial: false,
+    missingDays: 0,
+    previousMissingDays: 0,
+  });
+  assert.equal(rows[1].day, "2026-11-30");
+  assert.equal(rows[1].endDay, "2026-12-02");
+  assert.equal(rows[1].previousDay, "2026-11-26");
+  assert.equal(rows[1].previousEndDay, "2026-11-28");
+  assert.equal(rows[1].currentValue, 233n);
+  assert.equal(rows[1].previousValue, 250n);
+  assert.equal(rows[1].missingDays, 0);
+});
+
+test("monthly totals retain exact money, zero days and fractional quantities", () => {
+  const data = periodData(
+    [
+      ["2026-11-30", 1, "90071992547409930"],
+      ["2026-12-01", 1, 200],
+      ["2026-12-02", 0, 0],
+    ],
+    {
+      observedDays: ["2026-11-30", "2026-12-01"],
+      confirmedRanges: [{ from: "2026-12-02", to: "2026-12-02" }],
+    },
+  );
+  const rows = groupedComparison(data, undefined, "net", "month", "2026-12-05");
+  assert.equal(rows[0].currentValue, 90071992547409930n);
+  assert.equal(rows[1].currentValue, 200n);
+  assert.equal(rows[1].previousValue, null);
+  assert.equal(rows[1].previousMissingDays, 2);
+  assert.equal(rows[1].previousDay, null);
+  assert.equal(
+    groupedComparison(data, undefined, "quantity", "month", "2026-12-05")[1]
+      .currentValue,
+    250000n,
+  );
+  assert.equal(
+    groupedComparison(data, undefined, "average", "month", "2026-12-05")[1]
+      .currentValue,
+    200n,
+  );
+});
+
+test("grouping exposes incomplete, future and unavailable buckets without partial totals", () => {
+  const current = periodData(
+    [
+      ["2026-12-01", 1, 100],
+      ["2026-12-02", 0, 0],
+      ["2026-12-03", 0, 0],
+    ],
+    { observedDays: ["2026-12-01"] },
+  );
+  const previous = periodData([["2026-11-28", 1, 100]]);
+  const [row] = groupedComparison(
+    current,
+    previous,
+    "net",
+    "month",
+    "2026-12-02",
+  );
+  assert.equal(row.currentValue, null);
+  assert.equal(row.previousValue, null);
+  assert.equal(row.missingDays, 2);
+  assert.equal(row.previousMissingDays, 2);
+  assert.equal(row.partial, true);
+  assert.deepEqual(
+    groupedComparison(
+      { ...current, error: "Limited" },
+      previous,
+      "net",
+      "month",
+    ),
+    [],
+  );
+  assert.throws(() => groupedComparison(current, previous, "net", "year"));
 });
 
 test("metrics preserve money precision, weighted ticket averages and fractional units", () => {

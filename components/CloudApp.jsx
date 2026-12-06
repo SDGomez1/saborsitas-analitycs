@@ -32,6 +32,7 @@ import { api } from "../convex/_generated/api";
 import PasswordSettings from "./PasswordSettings.jsx";
 import VendtyConnection from "./VendtyConnection.jsx";
 import InventoryPurchases from "./InventoryPurchases.jsx";
+import SummaryToolbar from "./SummaryToolbar.jsx";
 import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import RestaurantOverview, {
@@ -415,6 +416,11 @@ function Workspace({ business, settings }) {
   const [productFocus, setProductFocus] = useState("");
   const focusResults = useRef(false);
   const [range, setRange] = useState({ from: "", to: "" });
+  const [summaryOptions, setSummaryOptions] = useState({
+    comparison: "previous",
+    interval: "day",
+    breakdown: "none",
+  });
   const [selection, setSelection] = useState({
     hour: "",
     warehouse: "",
@@ -446,7 +452,14 @@ function Workspace({ business, settings }) {
       ? {
           businessId: business._id,
           ...filters,
-          ...(view === "summary" ? { includeCoverage: true } : {}),
+          ...(view === "summary"
+            ? {
+                includeCoverage: true,
+                ...(summaryOptions.breakdown === "none"
+                  ? {}
+                  : { breakdown: summaryOptions.breakdown }),
+              }
+            : {}),
         }
       : "skip",
   );
@@ -483,10 +496,27 @@ function Workspace({ business, settings }) {
     setSelection({ hour: "", warehouse: "", payment: "", scope: "all" });
     setProductFocus("");
   };
-  const explore = ({ view: nextView, day, hour, product, reset }) => {
+  const explore = ({
+    view: nextView,
+    day,
+    from,
+    to,
+    hour,
+    warehouse,
+    payment,
+    product,
+    reset,
+  }) => {
     if (reset) resetFilters();
     if (day) setRange({ from: day, to: day });
-    if (hour) setSelection((previous) => ({ ...previous, hour }));
+    else if (from !== undefined && to !== undefined) setRange({ from, to });
+    if (hour !== undefined || warehouse !== undefined || payment !== undefined)
+      setSelection((previous) => ({
+        ...previous,
+        ...(hour !== undefined ? { hour } : {}),
+        ...(warehouse !== undefined ? { warehouse } : {}),
+        ...(payment !== undefined ? { payment } : {}),
+      }));
     setProductFocus(product || "");
     if (nextView) setView(nextView);
     focusResults.current = true;
@@ -618,174 +648,202 @@ function Workspace({ business, settings }) {
             {error && <Notice kind="error">{error}</Notice>}
             {analytical && (
               <>
-                <Card
-                  className="cloud-card cloud-filters"
-                  aria-label="Filtros del análisis"
-                >
-                  <div className="cloud-period-controls">
-                    <Label>
-                      Desde
-                      <Input
-                        type="date"
-                        value={filters.from}
-                        onChange={(e) => changeRange("from", e.target.value)}
-                        max={business.to || undefined}
-                      />
-                    </Label>
-                    <Label>
-                      Hasta
-                      <Input
-                        type="date"
-                        value={filters.to}
-                        onChange={(e) => changeRange("to", e.target.value)}
-                        max={business.to || undefined}
-                      />
-                    </Label>
-                    <div
-                      className="cloud-period-shortcuts"
-                      role="group"
-                      aria-label="Períodos rápidos"
-                    >
-                      <Button
-                        variant="outline"
-                        disabled={!business.to}
-                        onClick={() => recentDays(7)}
+                {view === "summary" ? (
+                  <SummaryToolbar
+                    filters={filters}
+                    selection={selection}
+                    options={summaryOptions}
+                    business={business}
+                    dashboard={dashboard}
+                    onRangeChange={changeRange}
+                    onRecentDays={recentDays}
+                    onSelectionChange={(key, value) =>
+                      setSelection((previous) => ({
+                        ...previous,
+                        [key]: value,
+                      }))
+                    }
+                    onOptionsChange={(key, value) =>
+                      setSummaryOptions((previous) => ({
+                        ...previous,
+                        [key]: value,
+                      }))
+                    }
+                    onReset={resetFilters}
+                  />
+                ) : (
+                  <Card
+                    className="cloud-card cloud-filters"
+                    aria-label="Filtros del análisis"
+                  >
+                    <div className="cloud-period-controls">
+                      <Label>
+                        Desde
+                        <Input
+                          type="date"
+                          value={filters.from}
+                          onChange={(e) => changeRange("from", e.target.value)}
+                          max={business.to || undefined}
+                        />
+                      </Label>
+                      <Label>
+                        Hasta
+                        <Input
+                          type="date"
+                          value={filters.to}
+                          onChange={(e) => changeRange("to", e.target.value)}
+                          max={business.to || undefined}
+                        />
+                      </Label>
+                      <div
+                        className="cloud-period-shortcuts"
+                        role="group"
+                        aria-label="Períodos rápidos"
                       >
-                        Últimos 7 días
-                      </Button>
-                      <Button
-                        variant="outline"
-                        disabled={!business.to}
-                        onClick={() => recentDays(30)}
-                      >
-                        Últimos 30 días
-                      </Button>
-                      <span>
-                        Hasta el último registro del reporte, no hasta hoy.
-                      </span>
-                    </div>
-                  </div>
-                  <details className="cloud-more-filters">
-                    <summary>
-                      <SlidersHorizontal aria-hidden="true" />
-                      Más filtros
-                      {activeFilters.length > 0 && (
-                        <Badge variant="secondary">
-                          {activeFilters.length} activos
-                        </Badge>
-                      )}
-                    </summary>
-                    <div className="cloud-filter-fields">
-                      <Label>
-                        <span id="analysis-hour-label">Hora</span>
-                        <NativeSelect
-                          aria-labelledby="analysis-hour-label"
-                          value={selection.hour}
-                          onChange={(e) =>
-                            setSelection({ ...selection, hour: e.target.value })
-                          }
+                        <Button
+                          variant="outline"
+                          disabled={!business.to}
+                          onClick={() => recentDays(7)}
                         >
-                          <option value="">Todas las horas</option>
-                          {Array.from({ length: 24 }, (_, i) =>
-                            String(i).padStart(2, "0"),
-                          ).map((hour) => (
-                            <option key={hour} value={hour}>
-                              {hour}:00–{hour}:59
-                            </option>
-                          ))}
-                        </NativeSelect>
-                      </Label>
-                      <Label>
-                        <span id="analysis-warehouse-label">Almacén</span>
-                        <NativeSelect
-                          aria-labelledby="analysis-warehouse-label"
-                          value={selection.warehouse}
-                          onChange={(e) =>
-                            setSelection({
-                              ...selection,
-                              warehouse: e.target.value,
-                            })
-                          }
+                          Últimos 7 días
+                        </Button>
+                        <Button
+                          variant="outline"
+                          disabled={!business.to}
+                          onClick={() => recentDays(30)}
                         >
-                          <option value="">Todos</option>
-                          {[
-                            ...new Set(
-                              [
-                                ...(dashboard?.warehouses ?? []),
-                                selection.warehouse,
-                              ].filter(Boolean),
-                            ),
-                          ].map((name) => (
-                            <option key={name}>{name}</option>
-                          ))}
-                        </NativeSelect>
-                      </Label>
-                      <Label>
-                        <span id="analysis-payment-label">Pago</span>
-                        <NativeSelect
-                          aria-labelledby="analysis-payment-label"
-                          value={selection.payment}
-                          onChange={(e) =>
-                            setSelection({
-                              ...selection,
-                              payment: e.target.value,
-                            })
-                          }
-                        >
-                          <option value="">Todos los tipos de pago</option>
-                          {[
-                            ...new Set(
-                              [
-                                ...(dashboard?.paymentsOptions ?? []),
-                                selection.payment,
-                              ].filter(Boolean),
-                            ),
-                          ].map((name) => (
-                            <option key={name}>{name}</option>
-                          ))}
-                        </NativeSelect>
-                      </Label>
-                      <Label>
-                        <span id="analysis-scope-label">
-                          Consumo de empleados
-                        </span>
-                        <NativeSelect
-                          aria-labelledby="analysis-scope-label"
-                          value={selection.scope}
-                          onChange={(e) =>
-                            setSelection({
-                              ...selection,
-                              scope: e.target.value,
-                            })
-                          }
-                        >
-                          <option value="all">Incluir todo</option>
-                          <option value="external">Excluir consumo</option>
-                          <option value="internal">Solo consumo</option>
-                        </NativeSelect>
-                      </Label>
-                    </div>
-                  </details>
-                  <div className="cloud-filter-summary">
-                    <div aria-label="Filtros aplicados">
-                      {activeFilters.length ? (
-                        activeFilters.map((label) => (
-                          <Badge variant="outline" key={label}>
-                            {label}
-                          </Badge>
-                        ))
-                      ) : (
+                          Últimos 30 días
+                        </Button>
                         <span>
-                          Todos los almacenes y pagos · Incluye consumo de
-                          empleados
+                          Hasta el último registro del reporte, no hasta hoy.
                         </span>
-                      )}
+                      </div>
                     </div>
-                    <Button variant="ghost" size="sm" onClick={resetFilters}>
-                      Quitar filtros
-                    </Button>
-                  </div>
-                </Card>
+                    <details className="cloud-more-filters">
+                      <summary>
+                        <SlidersHorizontal aria-hidden="true" />
+                        Más filtros
+                        {activeFilters.length > 0 && (
+                          <Badge variant="secondary">
+                            {activeFilters.length} activos
+                          </Badge>
+                        )}
+                      </summary>
+                      <div className="cloud-filter-fields">
+                        <Label>
+                          <span id="analysis-hour-label">Hora</span>
+                          <NativeSelect
+                            aria-labelledby="analysis-hour-label"
+                            value={selection.hour}
+                            onChange={(e) =>
+                              setSelection({
+                                ...selection,
+                                hour: e.target.value,
+                              })
+                            }
+                          >
+                            <option value="">Todas las horas</option>
+                            {Array.from({ length: 24 }, (_, i) =>
+                              String(i).padStart(2, "0"),
+                            ).map((hour) => (
+                              <option key={hour} value={hour}>
+                                {hour}:00–{hour}:59
+                              </option>
+                            ))}
+                          </NativeSelect>
+                        </Label>
+                        <Label>
+                          <span id="analysis-warehouse-label">Almacén</span>
+                          <NativeSelect
+                            aria-labelledby="analysis-warehouse-label"
+                            value={selection.warehouse}
+                            onChange={(e) =>
+                              setSelection({
+                                ...selection,
+                                warehouse: e.target.value,
+                              })
+                            }
+                          >
+                            <option value="">Todos</option>
+                            {[
+                              ...new Set(
+                                [
+                                  ...(dashboard?.warehouses ?? []),
+                                  selection.warehouse,
+                                ].filter(Boolean),
+                              ),
+                            ].map((name) => (
+                              <option key={name}>{name}</option>
+                            ))}
+                          </NativeSelect>
+                        </Label>
+                        <Label>
+                          <span id="analysis-payment-label">Pago</span>
+                          <NativeSelect
+                            aria-labelledby="analysis-payment-label"
+                            value={selection.payment}
+                            onChange={(e) =>
+                              setSelection({
+                                ...selection,
+                                payment: e.target.value,
+                              })
+                            }
+                          >
+                            <option value="">Todos los tipos de pago</option>
+                            {[
+                              ...new Set(
+                                [
+                                  ...(dashboard?.paymentsOptions ?? []),
+                                  selection.payment,
+                                ].filter(Boolean),
+                              ),
+                            ].map((name) => (
+                              <option key={name}>{name}</option>
+                            ))}
+                          </NativeSelect>
+                        </Label>
+                        <Label>
+                          <span id="analysis-scope-label">
+                            Consumo de empleados
+                          </span>
+                          <NativeSelect
+                            aria-labelledby="analysis-scope-label"
+                            value={selection.scope}
+                            onChange={(e) =>
+                              setSelection({
+                                ...selection,
+                                scope: e.target.value,
+                              })
+                            }
+                          >
+                            <option value="all">Incluir todo</option>
+                            <option value="external">Excluir consumo</option>
+                            <option value="internal">Solo consumo</option>
+                          </NativeSelect>
+                        </Label>
+                      </div>
+                    </details>
+                    <div className="cloud-filter-summary">
+                      <div aria-label="Filtros aplicados">
+                        {activeFilters.length ? (
+                          activeFilters.map((label) => (
+                            <Badge variant="outline" key={label}>
+                              {label}
+                            </Badge>
+                          ))
+                        ) : (
+                          <span>
+                            Todos los almacenes y pagos · Incluye consumo de
+                            empleados
+                          </span>
+                        )}
+                      </div>
+                      <Button variant="ghost" size="sm" onClick={resetFilters}>
+                        Quitar filtros
+                      </Button>
+                    </div>
+                  </Card>
+                )}
                 <p
                   className="sr-only"
                   role="status"
@@ -842,6 +900,7 @@ function Workspace({ business, settings }) {
                     {view === "summary" && (
                       <RestaurantOverview
                         businessId={business._id}
+                        summaryOptions={summaryOptions}
                         data={dashboard}
                         filters={filters}
                         onExplore={explore}
