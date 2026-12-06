@@ -1,7 +1,6 @@
 "use client";
 
 import { useId, useState } from "react";
-import { useQuery } from "convex/react";
 import {
   Area,
   AreaChart,
@@ -22,7 +21,6 @@ import {
   ChartColumn,
   Table2,
 } from "lucide-react";
-import { api } from "../convex/_generated/api";
 import { Card } from "./ui/card";
 import WeekdaySales from "./WeekdaySales";
 import { Button } from "./ui/button";
@@ -105,7 +103,7 @@ const dateRange = (from, to) =>
     ? "Sin período"
     : from === to || !to
       ? formatDay(from)
-      : `${shortDay(from)} – ${formatDay(to)}`;
+      : `${from.slice(0, 4) === to.slice(0, 4) ? shortDay(from) : formatDay(from)} – ${formatDay(to)}`;
 const dateTime = (value) =>
   value
     ? new Intl.DateTimeFormat("es-CO", {
@@ -555,7 +553,7 @@ function Breakdown({
 }
 
 export default function SummaryTrends({
-  businessId,
+  previous: result,
   data,
   filters,
   onExplore,
@@ -571,19 +569,6 @@ export default function SummaryTrends({
   } = options ?? {};
   const compare = comparison === "previous";
   const period = previousPeriod(filters.from, filters.to);
-  const result = useQuery(
-    api.analytics.dashboard,
-    compare
-      ? {
-          ...filters,
-          businessId,
-          from: period.from,
-          to: period.to,
-          includeCoverage: true,
-          ...(breakdown !== "none" ? { breakdown } : {}),
-        }
-      : "skip",
-  );
   const previous =
     compare && (result?.error || result?.revision === data.revision)
       ? result
@@ -673,6 +658,12 @@ export default function SummaryTrends({
           />
         ))}
       </div>
+      {!compare && !comparisonReady(data) && (
+        <p className="summary-coverage" role="status">
+          Totales parciales · Hay fechas sin reportes o un período en curso.
+          Los días sin reportes no representan ventas en cero.
+        </p>
+      )}
       {compare && (!previous || previous.error || !comparable) && (
         <p className="summary-coverage" role="status">
           {previous?.error
@@ -778,7 +769,11 @@ export default function SummaryTrends({
               <CartesianGrid vertical={false} strokeDasharray="3 5" />
               <XAxis
                 dataKey="day"
-                tickFormatter={shortDay}
+                tickFormatter={
+                  filters.from.slice(0, 4) === filters.to.slice(0, 4)
+                    ? shortDay
+                    : formatDay
+                }
                 tickLine={false}
                 axisLine={false}
                 minTickGap={45}

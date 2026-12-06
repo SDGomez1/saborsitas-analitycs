@@ -1,11 +1,60 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Plus, X } from "lucide-react";
 import { Button } from "./ui/button";
 import DateRangePicker from "./DateRangePicker";
 import { Label } from "./ui/label";
+import { Input } from "./ui/input";
 import { NativeSelect } from "./ui/native-select";
+
+function SalesFilter({
+  field,
+  label,
+  all,
+  choices,
+  value,
+  historical,
+  onChange,
+}) {
+  const [editing, setEditing] = useState(false);
+  const id = `summary-filter-${field}`;
+  const props = {
+    id,
+    value,
+    onChange: (event) => onChange(field, event.target.value),
+  };
+  return (
+    <div>
+      <Label htmlFor={id}>{label}</Label>
+      {historical || editing ? (
+        <>
+          <Input
+            {...props}
+            list={`${id}-options`}
+            placeholder={all}
+            onFocus={() => setEditing(true)}
+            onBlur={() => setEditing(false)}
+          />
+          <datalist id={`${id}-options`}>
+            {choices.map((name) => (
+              <option key={name} value={name} />
+            ))}
+          </datalist>
+        </>
+      ) : (
+        <NativeSelect {...props}>
+          <option value="">{all}</option>
+          {choices.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </NativeSelect>
+      )}
+    </div>
+  );
+}
 
 export default function SummaryToolbar({
   filters,
@@ -18,8 +67,18 @@ export default function SummaryToolbar({
   onOptionsChange,
   onReset,
   minDay,
+  annualPresets,
+  historical = false,
 }) {
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [lastOptions, setLastOptions] = useState(null);
+  const warehouses = dashboard?.warehouses;
+  const payments = dashboard?.paymentsOptions;
+  useEffect(() => {
+    if (warehouses && payments)
+      setLastOptions({ warehouses, paymentsOptions: payments });
+  }, [warehouses, payments]);
+  const choices = dashboard ?? (historical ? lastOptions : null);
   const chips = [
     selection.hour && {
       key: "hour",
@@ -47,14 +106,12 @@ export default function SummaryToolbar({
   ].filter(Boolean);
   const warehouseOptions = [
     ...new Set(
-      [...(dashboard?.warehouses ?? []), selection.warehouse].filter(Boolean),
+      [...(choices?.warehouses ?? []), selection.warehouse].filter(Boolean),
     ),
   ];
   const paymentOptions = [
     ...new Set(
-      [...(dashboard?.paymentsOptions ?? []), selection.payment].filter(
-        Boolean,
-      ),
+      [...(choices?.paymentsOptions ?? []), selection.payment].filter(Boolean),
     ),
   ];
   return (
@@ -68,6 +125,7 @@ export default function SummaryToolbar({
             Período
           </Label>
           <DateRangePicker
+            annualPresets={annualPresets}
             from={filters.from}
             to={filters.to}
             lastDay={business.to}
@@ -163,40 +221,24 @@ export default function SummaryToolbar({
               ))}
             </NativeSelect>
           </div>
-          <div>
-            <Label htmlFor="summary-filter-warehouse">Almacén</Label>
-            <NativeSelect
-              id="summary-filter-warehouse"
-              value={selection.warehouse}
-              onChange={(event) =>
-                onSelectionChange("warehouse", event.target.value)
-              }
-            >
-              <option value="">Todos los almacenes</option>
-              {warehouseOptions.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </NativeSelect>
-          </div>
-          <div>
-            <Label htmlFor="summary-filter-payment">Medio de pago</Label>
-            <NativeSelect
-              id="summary-filter-payment"
-              value={selection.payment}
-              onChange={(event) =>
-                onSelectionChange("payment", event.target.value)
-              }
-            >
-              <option value="">Todos los medios</option>
-              {paymentOptions.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </NativeSelect>
-          </div>
+          <SalesFilter
+            field="warehouse"
+            label="Almacén"
+            all="Todos los almacenes"
+            choices={warehouseOptions}
+            value={selection.warehouse}
+            historical={historical}
+            onChange={onSelectionChange}
+          />
+          <SalesFilter
+            field="payment"
+            label="Medio de pago"
+            all="Todos los medios"
+            choices={paymentOptions}
+            value={selection.payment}
+            historical={historical}
+            onChange={onSelectionChange}
+          />
           <div>
             <Label htmlFor="summary-filter-scope">Consumo de empleados</Label>
             <NativeSelect

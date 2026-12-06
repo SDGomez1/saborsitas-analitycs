@@ -339,7 +339,7 @@ export function BasketInsight({ data, onExplore }) {
 }
 
 export default function RestaurantOverview({
-  businessId,
+  previous,
   summaryOptions,
   data,
   filters,
@@ -357,7 +357,7 @@ export default function RestaurantOverview({
   return (
     <div className="restaurant-overview">
       <SummaryTrends
-        {...{ businessId, data, filters, onExplore }}
+        {...{ previous, data, filters, onExplore }}
         options={summaryOptions}
       />
       <div className="restaurant-context">
@@ -387,7 +387,7 @@ export default function RestaurantOverview({
             confirma que el negocio estuviera cerrado.
           </p>
           <Button variant="outline" onClick={() => onExplore({ reset: true })}>
-            Ver todo el período disponible
+            Restablecer fechas y filtros
           </Button>
         </Card>
       ) : (

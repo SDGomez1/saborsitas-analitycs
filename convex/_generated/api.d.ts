@@ -10,6 +10,8 @@
 
 import type * as access from "../access.js";
 import type * as analytics from "../analytics.js";
+import type * as analyticsShared from "../analyticsShared.js";
+import type * as historicalAnalytics from "../historicalAnalytics.js";
 import type * as auth from "../auth.js";
 import type * as aws from "../aws.js";
 import type * as businesses from "../businesses.js";
@@ -42,6 +44,8 @@ import type {
 declare const fullApi: ApiFromModules<{
   access: typeof access;
   analytics: typeof analytics;
+  analyticsShared: typeof analyticsShared;
+  historicalAnalytics: typeof historicalAnalytics;
   auth: typeof auth;
   aws: typeof aws;
   businesses: typeof businesses;

@@ -19,6 +19,7 @@ export default function DateRangePicker({
   maxDay = lastDay,
   minDay,
   disabled = false,
+  annualPresets = false,
   onChange,
 }) {
   const [open, setOpen] = useState(false);
@@ -48,6 +49,11 @@ export default function DateRangePicker({
       start.setDate(1);
       start.setMonth(start.getMonth() - 1);
       end.setDate(0);
+    } else if (kind === "year") {
+      start.setMonth(0, 1);
+    } else if (kind === "previousYear") {
+      start.setFullYear(anchor.getFullYear() - 1, 0, 1);
+      end.setFullYear(anchor.getFullYear() - 1, 11, 31);
     } else if (kind === "all") {
       start.setTime((parseDay(firstDay) || anchor).getTime());
     } else start.setDate(start.getDate() - Number(kind) + 1);
@@ -97,6 +103,17 @@ export default function DateRangePicker({
               ["30", "Últimos 30 días"],
               ["week", "Semana pasada"],
               ["month", "Mes pasado"],
+              ...(annualPresets
+                ? [
+                    ["year", `Año ${anchor?.getFullYear() ?? "actual"}`],
+                    [
+                      "previousYear",
+                      anchor
+                        ? `Año ${anchor.getFullYear() - 1}`
+                        : "Año anterior",
+                    ],
+                  ]
+                : []),
               ["all", "Todo el período"],
             ]
               .filter(([key]) => key !== "all" || firstDay)

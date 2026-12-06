@@ -34,6 +34,8 @@ import VendtyConnection from "./VendtyConnection.jsx";
 import InventoryPurchases from "./InventoryPurchases.jsx";
 import SummaryToolbar from "./SummaryToolbar.jsx";
 import { addDays } from "../lib/vendty-schedule.mjs";
+import { isLongSalesRange } from "../lib/sales-report-range.mjs";
+import { useSalesReport } from "./useSalesReport";
 import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import RestaurantOverview, {
@@ -416,9 +418,8 @@ function Workspace({ business, settings }) {
   const [productFocus, setProductFocus] = useState("");
   const focusResults = useRef(false);
   const [range, setRange] = useState({ from: "", to: "" });
-  const [summaryOptions, setSummaryOptions] = useState({
+  const [preferences, setSummaryOptions] = useState({
     comparison: "previous",
-    interval: "day",
     breakdown: "none",
   });
   const [selection, setSelection] = useState({
@@ -443,23 +444,18 @@ function Workspace({ business, settings }) {
   const analytical = ["summary", "products", "baskets", "invoices"].includes(
     view,
   );
-  const dashboard = useQuery(
-    api.analytics.dashboard,
-    hasRange && analytical
-      ? {
-          businessId: business._id,
-          ...filters,
-          ...(view === "summary"
-            ? {
-                includeCoverage: true,
-                ...(summaryOptions.breakdown === "none"
-                  ? {}
-                  : { breakdown: summaryOptions.breakdown }),
-              }
-            : {}),
-        }
-      : "skip",
-  );
+  const summaryOptions = {
+    interval: isLongSalesRange(filters) ? "month" : "day",
+    ...preferences,
+  };
+  const report = useSalesReport({
+    business,
+    filters,
+    options: summaryOptions,
+    view,
+    enabled: hasRange && analytical,
+  });
+  const { dashboard } = report;
   useEffect(() => {
     const desktop = window.matchMedia("(min-width: 1051px)");
     const closeMenu = () => {
@@ -624,6 +620,8 @@ function Workspace({ business, settings }) {
             {analytical && (
               <>
                 <SummaryToolbar
+                  annualPresets
+                  historical={report.historical}
                   filters={filters}
                   selection={selection}
                   options={view === "summary" ? summaryOptions : undefined}
@@ -650,14 +648,47 @@ function Workspace({ business, settings }) {
                   aria-live="polite"
                   aria-atomic="true"
                 >
-                  {hasRange && dashboard === undefined
-                    ? "Estamos preparando el análisis del período seleccionado."
-                    : dashboard?.error
-                      ? "No se pudo consultar este período. Acorta las fechas e inténtalo de nuevo."
-                      : dashboard
-                        ? `${dashboard.invoiceCount ?? dashboard.count} facturas registradas. Resultados actualizados.`
-                        : "Selecciona un período para ver los resultados."}
+                  {report.historical && !dashboard
+                    ? ""
+                    : hasRange && dashboard === undefined
+                      ? "Estamos preparando el análisis del período seleccionado."
+                      : dashboard?.error
+                        ? "No se pudo consultar este período. Acorta las fechas e inténtalo de nuevo."
+                        : dashboard
+                          ? `${dashboard.invoiceCount ?? dashboard.count} facturas registradas. Resultados actualizados.`
+                          : "Selecciona un período para ver los resultados."}
                 </p>
+                {report.historical && (
+                  <Card className="cloud-card">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <p role="status">
+                        {report.stale
+                          ? "Las ventas se actualizaron. Vuelve a calcular el reporte."
+                          : report.loading
+                            ? "Calculando el reporte con los filtros seleccionados…"
+                            : report.calculated
+                              ? "Reporte histórico calculado para los filtros seleccionados."
+                              : report.comparisonOverflow
+                                ? "Calcula el reporte para incluir el período anterior."
+                                : "Calcula el reporte para consultar los resultados de este período."}
+                      </p>
+                      <Button
+                        type="button"
+                        disabled={report.loading}
+                        onClick={report.calculate}
+                      >
+                        {report.loading
+                          ? "Calculando…"
+                          : report.calculated || report.stale
+                            ? "Actualizar reporte"
+                            : "Calcular reporte"}
+                      </Button>
+                    </div>
+                    {report.error && (
+                      <Notice kind="error">{report.error}</Notice>
+                    )}
+                  </Card>
+                )}
                 {!hasRange ? (
                   <Card className="cloud-card">
                     <Empty title="Tu primer análisis empieza con un reporte">
@@ -666,7 +697,8 @@ function Workspace({ business, settings }) {
                       automáticamente.
                     </Empty>
                   </Card>
-                ) : dashboard === undefined ? (
+                ) : report.historical && !dashboard ? null : dashboard ===
+                  undefined ? (
                   <RestaurantLoading />
                 ) : dashboard.error ? (
                   <Card className="cloud-card cloud-query-error">
@@ -699,7 +731,7 @@ function Workspace({ business, settings }) {
                     )}
                     {view === "summary" && (
                       <RestaurantOverview
-                        businessId={business._id}
+                        previous={report.previous}
                         summaryOptions={summaryOptions}
                         data={dashboard}
                         filters={filters}
@@ -714,26 +746,28 @@ function Workspace({ business, settings }) {
                       />
                     )}
                     {view === "baskets" && <Baskets data={dashboard} />}
-                    {view === "invoices" && (
-                      <Invoices
-                        key={JSON.stringify([filters, business.revision])}
-                        businessId={business._id}
-                        filters={filters}
-                      />
-                    )}
-                    <div className="cloud-method-note">
-                      <strong>Cómo leer estos resultados</strong>
-                      <p>
-                        Se usan las fechas y horas del reporte. Un día sin
-                        registros no confirma que no hubo ventas. La utilidad
-                        bruta todavía no descuenta gastos como arriendo, nómina
-                        o comisiones.
-                      </p>
-                      {typeof dashboard.coverage === "string" && (
-                        <p>{dashboard.coverage}</p>
-                      )}
-                    </div>
                   </>
+                )}
+                {view === "invoices" && hasRange && (
+                  <Invoices
+                    key={JSON.stringify([filters, business.revision])}
+                    businessId={business._id}
+                    filters={filters}
+                  />
+                )}
+                {dashboard && !dashboard.error && (
+                  <div className="cloud-method-note">
+                    <strong>Cómo leer estos resultados</strong>
+                    <p>
+                      Se usan las fechas y horas del reporte. Un día sin
+                      registros no confirma que no hubo ventas. La utilidad
+                      bruta todavía no descuenta gastos como arriendo, nómina o
+                      comisiones.
+                    </p>
+                    {typeof dashboard.coverage === "string" && (
+                      <p>{dashboard.coverage}</p>
+                    )}
+                  </div>
                 )}
               </>
             )}
