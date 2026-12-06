@@ -89,7 +89,7 @@ const navigationGroups = [
       ["products", "Productos"],
       ["baskets", "Compras conjuntas"],
       ["invoices", "Facturas"],
-      ["inventory", "Compras de inventario"],
+      ["inventory", "Inventario"],
     ],
   },
   {
@@ -134,7 +134,10 @@ const viewHeadings = {
     "Conexiones y actualizaciones",
     "Conecta Vendty o Gmail para mantener tus ventas al día.",
   ],
-  inventory: ["Compras de inventario", "Consulta los pedidos recibidos y sus costos de compra."],
+  inventory: [
+    "Inventario",
+    "Consulta existencias, reposición y compras de inventario.",
+  ],
 };
 
 function margin(profit, net) {
@@ -439,7 +442,13 @@ function Workspace({ business, settings }) {
   ].filter(Boolean);
   const dashboard = useQuery(
     api.analytics.dashboard,
-    hasRange && analytical ? { businessId: business._id, ...filters } : "skip",
+    hasRange && analytical
+      ? {
+          businessId: business._id,
+          ...filters,
+          ...(view === "summary" ? { includeCoverage: true } : {}),
+        }
+      : "skip",
   );
   useEffect(() => {
     const desktop = window.matchMedia("(min-width: 1051px)");
@@ -827,9 +836,12 @@ function Workspace({ business, settings }) {
                         Pesos colombianos · Datos de los reportes disponibles
                       </span>
                     </div>
-                    <RestaurantMetrics data={dashboard} view={view} />
+                    {view !== "summary" && (
+                      <RestaurantMetrics data={dashboard} view={view} />
+                    )}
                     {view === "summary" && (
                       <RestaurantOverview
+                        businessId={business._id}
                         data={dashboard}
                         filters={filters}
                         onExplore={explore}
@@ -872,7 +884,9 @@ function Workspace({ business, settings }) {
             {view === "connections" && (
               <Connections businessId={business._id} settings={settings} />
             )}
-            {view === "inventory" && <InventoryPurchases businessId={business._id} />}
+            {view === "inventory" && (
+              <InventoryPurchases businessId={business._id} />
+            )}
           </div>
           <footer className="cloud-footer">
             <span>
@@ -914,7 +928,13 @@ function GroupTable({ rows, label = "Grupo" }) {
           <TableCell>{money(row.net)}</TableCell>
           <TableCell>{money(row.cost)}</TableCell>
           <TableCell
-            className={BigInt(row.profit ?? "0") < 0n ? "cloud-loss" : ""}
+            className={
+              BigInt(row.profit ?? "0") < 0n
+                ? "cloud-loss"
+                : BigInt(row.profit ?? "0") > 0n
+                  ? "cloud-gain"
+                  : ""
+            }
           >
             {money(row.profit)}
           </TableCell>
@@ -1216,7 +1236,11 @@ function Invoices({ businessId, filters }) {
                 <TableCell>{money(invoice.gross)}</TableCell>
                 <TableCell
                   className={
-                    BigInt(invoice.profit ?? "0") < 0n ? "cloud-loss" : ""
+                    BigInt(invoice.profit ?? "0") < 0n
+                      ? "cloud-loss"
+                      : BigInt(invoice.profit ?? "0") > 0n
+                        ? "cloud-gain"
+                        : ""
                   }
                 >
                   {money(invoice.profit)}
@@ -1556,7 +1580,8 @@ function Connections({ businessId, settings }) {
             <h2>Pedidos y reportes por Gmail</h2>
             <p>
               Conecta tu correo para importar las confirmaciones de pedidos de
-              Sabrositas como inventario recibido y los reportes de ventas en Excel.
+              Sabrositas como inventario recibido y los reportes de ventas en
+              Excel.
             </p>
             <p>
               Sincronización automática cada lunes a las 8:00 a. m., hora de

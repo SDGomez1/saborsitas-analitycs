@@ -1,0 +1,404 @@
+import { v, ConvexError } from "convex/values";
+import { query, mutation, internalMutation } from "./_generated/server";
+import { internal } from "./_generated/api";
+import { requireBusiness } from "./access";
+import { queueInventorySync } from "./vendty";
+import { buildStock, localTime, variantKey } from "../lib/inventory-stock.mjs";
+import { businessDay } from "../lib/vendty-schedule.mjs";
+
+async function settingsFor(ctx: any, businessId: any) {
+  return ctx.db
+    .query("inventorySettings")
+    .withIndex("by_business", (q: any) => q.eq("businessId", businessId))
+    .unique();
+}
+function validQuantity(value: number, positive = false) {
+  if (
+    !Number.isFinite(value) ||
+    Math.abs(value) > 100000000 ||
+    Math.round(value * 1000000) / 1000000 !== value ||
+    (positive && value <= 0)
+  )
+    throw new ConvexError("Cantidad inválida; usa hasta seis decimales.");
+}
+async function bounded(query: any, limit: number) {
+  const rows = await query.take(limit + 1);
+  if (rows.length > limit || JSON.stringify(rows).length * 2 > 4 * 1024 * 1024)
+    throw new ConvexError(
+      "El historial excede el límite de cálculo. No se muestran saldos parciales.",
+    );
+  return rows;
+}
+async function requestSync(ctx: any, settings: any) {
+  if ((settings.lastRequestedAt ?? 0) > Date.now() - 60000) return "running";
+  const gmail = await ctx.db
+    .query("gmailConnections")
+    .withIndex("by_business", (q: any) =>
+      q.eq("businessId", settings.businessId),
+    )
+    .unique();
+  if (gmail && gmail.status !== "reconnect")
+    await ctx.scheduler.runAfter(0, internal.gmailActions.syncMailbox, {
+      connectionId: gmail._id,
+    });
+  const sales = await queueInventorySync(ctx, settings.businessId);
+  await ctx.db.patch(settings._id, { lastRequestedAt: Date.now() });
+  return sales;
+}
+
+export const configure = mutation({
+  args: {
+    businessId: v.id("businesses"),
+    warehouse: v.string(),
+    targetDays: v.number(),
+    enabled: v.boolean(),
+  },
+  handler: async (ctx, { businessId, ...args }) => {
+    const business = await requireBusiness(ctx, businessId);
+    if (business.timezone !== "America/Bogota")
+      throw new ConvexError(
+        "El inventario requiere la zona horaria America/Bogota.",
+      );
+    if (
+      !args.warehouse.trim() ||
+      args.warehouse.length > 200 ||
+      !Number.isInteger(args.targetDays) ||
+      args.targetDays < 2 ||
+      args.targetDays > 90
+    )
+      throw new ConvexError(
+        "Indica una bodega y una cobertura entre 2 y 90 días.",
+      );
+    const existing = await settingsFor(ctx, businessId);
+    if (existing && existing.warehouse !== args.warehouse.trim())
+      throw new ConvexError(
+        "La bodega de recepción ya está configurada. No se puede reasignar el historial.",
+      );
+    const fields = { ...args, warehouse: args.warehouse.trim() };
+    const id =
+      existing?._id ??
+      (await ctx.db.insert("inventorySettings", { businessId, ...fields }));
+    if (existing) await ctx.db.patch(id, fields);
+    if (!existing) {
+      const gmail = await ctx.db
+        .query("gmailConnections")
+        .withIndex("by_business", (q) => q.eq("businessId", businessId))
+        .unique();
+      if (gmail)
+        await ctx.db.patch(gmail._id, {
+          initialSync: false,
+          historyId: undefined,
+          syncMode: undefined,
+          syncStartHistoryId: undefined,
+          syncHistoryId: undefined,
+          pageToken: undefined,
+          lastSyncAt: undefined,
+          syncLeaseToken: undefined,
+          syncLeaseUntil: 0,
+        });
+    }
+    if (args.enabled) await requestSync(ctx, await ctx.db.get(id));
+  },
+});
+
+export const saveMapping = mutation({
+  args: {
+    businessId: v.id("businesses"),
+    name: v.string(),
+    options: v.string(),
+    components: v.array(v.object({ code: v.string(), units: v.number() })),
+    revision: v.number(),
+  },
+  handler: async (ctx, { businessId, name, options, components, revision }) => {
+    await requireBusiness(ctx, businessId);
+    if (
+      !name.trim() ||
+      name.length > 500 ||
+      options.length > 500 ||
+      !components.length ||
+      components.length > 30 ||
+      new Set(components.map((row) => row.code)).size !== components.length
+    )
+      throw new ConvexError("Revisa los productos de la equivalencia.");
+    for (const row of components) {
+      validQuantity(row.units, true);
+      if (
+        !row.code.trim() ||
+        row.code !== row.code.trim() ||
+        row.code.length > 200
+      )
+        throw new ConvexError("Código Vendty inválido.");
+    }
+    const key = variantKey(name, options);
+    const previous = await ctx.db
+      .query("inventoryMappings")
+      .withIndex("by_key", (q) => q.eq("businessId", businessId).eq("key", key))
+      .unique();
+    if ((previous?.revision ?? 0) !== revision)
+      throw new ConvexError(
+        "La equivalencia cambió. Actualiza antes de guardar.",
+      );
+    if (previous)
+      await ctx.db.patch(previous._id, { components, revision: revision + 1 });
+    else
+      await ctx.db.insert("inventoryMappings", {
+        businessId,
+        key,
+        components,
+        revision: 1,
+      });
+  },
+});
+
+export const recordEvent = mutation({
+  args: {
+    businessId: v.id("businesses"),
+    code: v.string(),
+    kind: v.union(v.literal("count"), v.literal("adjustment")),
+    quantity: v.number(),
+    day: v.string(),
+    reason: v.string(),
+    requestId: v.string(),
+  },
+  handler: async (ctx, { businessId, day, ...args }) => {
+    const business = await requireBusiness(ctx, businessId);
+    const settings = await settingsFor(ctx, businessId);
+    if (!settings) throw new ConvexError("Configura el inventario primero.");
+    validQuantity(args.quantity);
+    const at = localTime(day);
+    if (
+      !/^\d{4}-\d{2}-\d{2}$/.test(day) ||
+      !Number.isFinite(at) ||
+      businessDay(at) !== day ||
+      day > businessDay() ||
+      (args.kind === "count" && args.quantity < 0)
+    )
+      throw new ConvexError(
+        "Indica un conteo no negativo y una fecha válida, hasta hoy.",
+      );
+    if (
+      !args.code.trim() ||
+      args.code !== args.code.trim() ||
+      args.code.length > 200 ||
+      !args.reason.trim() ||
+      args.reason.length > 500 ||
+      !/^[\w-]{16,100}$/.test(args.requestId)
+    )
+      throw new ConvexError("Indica el producto y el motivo.");
+    const prior = await ctx.db
+      .query("inventoryEvents")
+      .withIndex("by_request", (q) =>
+        q.eq("businessId", businessId).eq("requestId", args.requestId),
+      )
+      .unique();
+    if (prior) {
+      if (
+        prior.code !== args.code ||
+        prior.kind !== args.kind ||
+        prior.quantity !== args.quantity ||
+        prior.at !== at ||
+        prior.reason !== args.reason
+      )
+        throw new ConvexError("La solicitud ya existe con otros datos.");
+      return prior._id;
+    }
+    if (args.kind === "count") {
+      const events = await bounded(
+        ctx.db
+          .query("inventoryEvents")
+          .withIndex("by_business", (q) => q.eq("businessId", businessId)),
+        5000,
+      );
+      if (
+        events.some(
+          (event: any) =>
+            event.kind === "count" &&
+            event.code === args.code &&
+            event.warehouse === settings.warehouse &&
+            event.at === at,
+        )
+      )
+        throw new ConvexError(
+          "Ya existe un conteo para este producto y fecha. Registra la corrección como ajuste.",
+        );
+    }
+    return ctx.db.insert("inventoryEvents", {
+      businessId,
+      ...args,
+      warehouse: settings.warehouse,
+      at,
+      createdAt: Date.now(),
+      userId: business.ownerId,
+    });
+  },
+});
+
+export const sync = mutation({
+  args: { businessId: v.id("businesses") },
+  handler: async (ctx, { businessId }) => {
+    await requireBusiness(ctx, businessId);
+    const settings = await settingsFor(ctx, businessId);
+    if (!settings) throw new ConvexError("Configura el inventario primero.");
+    return requestSync(ctx, settings);
+  },
+});
+
+export const syncAll = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const settings = await ctx.db.query("inventorySettings").collect();
+    for (const row of settings) if (row.enabled) await requestSync(ctx, row);
+  },
+});
+
+export const dashboard = query({
+  args: { businessId: v.id("businesses"), refresh: v.number() },
+  handler: async (ctx, { businessId }) => {
+    const business = await requireBusiness(ctx, businessId);
+    const settings = await settingsFor(ctx, businessId);
+    const gmail = await ctx.db
+      .query("gmailConnections")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId))
+      .unique();
+    const vendty = await ctx.db
+      .query("vendtyConnections")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId))
+      .unique();
+    const latestRun = await ctx.db
+      .query("vendtyRuns")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId))
+      .order("desc")
+      .first();
+    const ledger = await ctx.db
+      .query("vendtyCoverage")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId))
+      .unique();
+    const purchases = await bounded(
+      ctx.db
+        .query("inventoryPurchases")
+        .withIndex("by_business", (q) => q.eq("businessId", businessId)),
+      1000,
+    );
+    const mappings = await bounded(
+      ctx.db
+        .query("inventoryMappings")
+        .withIndex("by_business", (q) => q.eq("businessId", businessId)),
+      1000,
+    );
+    const events = await bounded(
+      ctx.db
+        .query("inventoryEvents")
+        .withIndex("by_business", (q) => q.eq("businessId", businessId)),
+      5000,
+    );
+    const through =
+      settings?.salesThrough && gmail?.lastSyncAt
+        ? Math.min(
+            settings.salesThrough,
+            Math.floor(gmail.lastSyncAt / 3600000) * 3600000,
+          )
+        : null;
+    const latestCounts = new Map<string, number>();
+    for (const event of events)
+      if (
+        event.kind === "count" &&
+        event.warehouse === settings?.warehouse &&
+        event.at <= (through ?? Date.now())
+      )
+        latestCounts.set(
+          event.code,
+          Math.max(latestCounts.get(event.code) ?? 0, event.at),
+        );
+    const start = businessDay(
+      Math.min(
+        (through ?? Date.now()) - 28 * 86400000,
+        ...latestCounts.values(),
+      ),
+    );
+    const facts = business.activeImportId
+      ? (
+          await bounded(
+            ctx.db
+              .query("facts")
+              .withIndex("by_generation_kind_day", (q) =>
+                q
+                  .eq("generation", business.activeImportId!)
+                  .eq("kind", "product")
+                  .gte("day", start),
+              ),
+            12000,
+          )
+        ).map((row: any) => row.data)
+      : [];
+    const variants = new Map<string, any>();
+    for (const purchase of purchases)
+      if (purchase.status === "received")
+        for (const item of purchase.order.items)
+          variants.set(variantKey(item.name, item.options), {
+            key: variantKey(item.name, item.options),
+            name: item.name,
+            options: item.options,
+          });
+    const hasReview = purchases.some((row: any) => row.status === "review");
+    const stale =
+      !through ||
+      Date.now() - through > 2 * 3600000 ||
+      !vendty ||
+      ["error", "reconnect"].includes(gmail?.status ?? "") ||
+      ["failed", "uncertain"].includes(latestRun?.status ?? "");
+    const stock =
+      settings && through
+        ? buildStock({
+            purchases,
+            mappings,
+            events,
+            facts,
+            warehouse: settings.warehouse,
+            through,
+            ranges: ledger?.ranges ?? [],
+            targetDays: settings.targetDays,
+          })
+        : null;
+    if (stock && (stale || hasReview))
+      for (const product of stock.products) {
+        product.suggested = null;
+        product.daysRemaining = null;
+      }
+    return {
+      settings,
+      mappings,
+      events: events
+        .sort((a: any, b: any) => b.createdAt - a.createdAt)
+        .slice(0, 100),
+      variants: [...variants.values()],
+      warehouses: [
+        ...new Set(facts.map((row: any) => row.warehouse)),
+      ] as string[],
+      catalog: [
+        ...new Map(
+          facts
+            .filter((row: any) => row.kind === "product")
+            .map((row: any) => [row.key, { code: row.key, name: row.label }]),
+        ).values(),
+      ],
+      through,
+      stale,
+      gmail: gmail
+        ? {
+            status: gmail.status,
+            lastSyncAt: gmail.lastSyncAt,
+            error: gmail.lastError,
+          }
+        : null,
+      vendty: vendty
+        ? {
+            status: latestRun?.status,
+            error: latestRun?.error,
+            requestedAt: latestRun?.createdAt,
+          }
+        : null,
+      hasReview,
+      stock,
+    };
+  },
+});

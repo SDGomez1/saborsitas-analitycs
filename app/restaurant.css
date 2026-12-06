@@ -12,12 +12,12 @@
   margin-right: 6px;
 }
 .restaurant-presets > span:last-child {
-  color: #526259;
+  color: var(--muted-foreground);
   font-size: 14px;
 }
 .restaurant-metrics .cloud-metric small {
   font-size: 13px;
-  color: #526259;
+  color: var(--muted-foreground);
 }
 .restaurant-metrics .cloud-metric-icon {
   font-size: 14px;
@@ -29,10 +29,10 @@
   height: 36px;
   padding: 9px;
   border-radius: 10px;
-  background: #edf5f0;
+  background: var(--muted);
 }
 .restaurant-metrics .cloud-metric:first-child .cloud-metric-icon svg {
-  background: #dcece3;
+  background: var(--muted);
 }
 .restaurant-metrics .cloud-metric strong {
   font-size: clamp(1.25rem, 8cqi, 1.875rem);
@@ -45,7 +45,7 @@
   gap: 12px;
   margin-bottom: 8px;
   font-size: 14px;
-  color: #526259;
+  color: var(--muted-foreground);
 }
 .restaurant-context [data-slot="badge"] {
   font-size: 13px;
@@ -95,12 +95,12 @@
   height: 36px;
   padding: 8px;
   border-radius: 10px;
-  background: #edf5f0;
-  color: #16654e;
+  background: var(--muted);
+  color: var(--foreground);
 }
 .restaurant-signal-grid .restaurant-signal-warning > svg {
-  color: #925316;
-  background: #fff4df;
+  color: var(--muted-foreground);
+  background: var(--muted);
 }
 .restaurant-signal-content {
   min-width: 0;
@@ -120,7 +120,7 @@
 }
 .restaurant-signal-grid p {
   margin: 7px 0 12px;
-  color: #44584d;
+  color: var(--foreground);
   font-size: 13px;
 }
 .restaurant-signal-grid button {
@@ -129,7 +129,7 @@
   white-space: normal;
 }
 .restaurant-hint {
-  color: #44584d;
+  color: var(--foreground);
   font-size: 12px;
 }
 .restaurant-finance-grid {
@@ -143,14 +143,14 @@
 }
 .restaurant-cost-track {
   height: 18px;
-  background: #16654e;
+  background: var(--primary);
   border-radius: 6px;
   overflow: hidden;
 }
 .restaurant-cost-track span {
   height: 100%;
   display: block;
-  background: #a6b7ae;
+  background: var(--chart-previous);
   border-right: 3px solid white;
 }
 .restaurant-cost dl {
@@ -161,7 +161,7 @@
 }
 .restaurant-cost dt {
   font-size: 14px;
-  color: #526259;
+  color: var(--muted-foreground);
 }
 .restaurant-cost dd {
   font-size: clamp(20px, 2.2vw, 26px);
@@ -207,11 +207,11 @@
   width: 20px;
   height: 20px;
   flex-shrink: 0;
-  color: #16654e;
+  color: var(--foreground);
 }
 .restaurant-limits-body p {
   font-size: 14px;
-  color: #526259;
+  color: var(--muted-foreground);
   margin: 0 0 20px;
 }
 .restaurant-limits-body p:last-child {
@@ -231,7 +231,7 @@
   margin-top: 8px;
 }
 .restaurant-chart-heading p {
-  color: #526259;
+  color: var(--muted-foreground);
   font-size: 14px;
   margin: 8px 0 0;
 }
@@ -263,7 +263,7 @@
   overflow-x: auto;
 }
 .restaurant-track {
-  background: #edf1ee;
+  background: var(--muted);
   height: 10px;
   border-radius: 4px;
   overflow: hidden;
@@ -271,11 +271,11 @@
 .restaurant-track i {
   display: block;
   height: 100%;
-  background: #16654e;
+  background: var(--primary);
   border-radius: 4px;
 }
 .restaurant-track i.is-negative {
-  background: #b42318;
+  background: var(--loss);
 }
 .restaurant-switch {
   padding: 0 24px 20px;
@@ -286,7 +286,7 @@
   gap: 4px;
   padding: 4px;
   border-radius: 10px;
-  background: #eef2ef;
+  background: var(--muted);
 }
 .restaurant-mode-switch button {
   min-height: 40px;
@@ -321,13 +321,13 @@
 .restaurant-product span {
   display: block;
   font-size: 14px;
-  color: #526259;
+  color: var(--muted-foreground);
   margin-top: 6px;
 }
 .restaurant-product [data-slot="badge"] {
   display: inline-flex;
-  color: #7a4214;
-  background: #fff7e8;
+  color: var(--foreground);
+  background: var(--background);
 }
 .restaurant-basket-body {
   padding: 0 24px;
@@ -341,12 +341,12 @@
   height: 40px;
   padding: 10px;
   box-sizing: content-box;
-  background: #eaf3ee;
+  background: var(--muted);
   border-radius: 12px;
-  color: #16654e;
+  color: var(--foreground);
 }
 .restaurant-basket-body p {
-  color: #526259;
+  color: var(--muted-foreground);
   font-size: 14px;
   margin-top: 12px;
 }
@@ -386,7 +386,7 @@
 }
 .restaurant-detail-grid span,
 .restaurant-details > p {
-  color: #526259;
+  color: var(--muted-foreground);
   font-size: 14px;
 }
 .restaurant-detail-grid strong,
@@ -410,7 +410,7 @@
 }
 .restaurant-empty {
   padding: 26px;
-  color: #526259;
+  color: var(--muted-foreground);
 }
 .restaurant-empty h2 {
   color: var(--foreground);
@@ -424,17 +424,17 @@
 .restaurant-loading > p {
   font-size: 14px;
   margin-bottom: 16px;
-  color: #526259;
+  color: var(--muted-foreground);
 }
 .restaurant-overview button:focus-visible,
 .restaurant-products button:focus-visible,
 .restaurant-details summary:focus-visible {
-  outline: 3px solid #16654e;
+  outline: 3px solid var(--primary);
   outline-offset: 2px;
 }
 #product-detail:focus,
 #analysis-results:focus {
-  outline: 3px solid #16654e;
+  outline: 3px solid var(--primary);
   outline-offset: 4px;
 }
 @media (max-width: 1050px) {

@@ -186,7 +186,13 @@ function PurchaseProducts({ products }) {
                 ) : (
                   <>
                     <span
-                      className={product.costChange > 0 ? "cloud-loss" : ""}
+                      className={
+                        product.costChange > 0
+                          ? "cloud-loss"
+                          : product.costChange < 0
+                            ? "cloud-gain"
+                            : ""
+                      }
                     >
                       {product.costChange > 0 ? "+" : ""}
                       {percent(product.costChange)}

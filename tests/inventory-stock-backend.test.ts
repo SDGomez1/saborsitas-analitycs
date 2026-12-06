@@ -1,0 +1,228 @@
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { createAuthBackend, sessionIdentity } from "./auth-helpers";
+import { api, internal } from "../convex/_generated/api";
+import { confirmVendtyCoverage } from "../convex/vendty";
+import { localTime } from "../lib/inventory-stock.mjs";
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  vi.setSystemTime(new Date("2026-12-04T21:15:00Z"));
+  vi.stubEnv("AUTH_ALLOWED_EMAILS", "inventory@example.test");
+  vi.stubEnv("CONVEX_CLOUD_URL", "https://test.convex.cloud");
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
+
+async function setup() {
+  const t = createAuthBackend();
+  const email = "inventory@example.test",
+    password = "A protected test password 483!";
+  await t.mutation(internal.users.provisionOwner, { email, password });
+  const login = await t.mutation(api.auth.signInWithUsernamePassword, {
+    username: email,
+    password,
+  });
+  if (login.status !== "complete") throw Error("Sign-in failed");
+  const owner = t.withIdentity(sessionIdentity(login.tokens));
+  const businessId = await owner.mutation(api.businesses.create, {
+    name: "Inventory",
+  });
+  await owner.mutation(api.inventory.configure, {
+    businessId,
+    warehouse: "Local",
+    targetDays: 3,
+    enabled: false,
+  });
+  return { t, owner, businessId };
+}
+
+test("inventory writes require ownership and reject duplicate counts, invalid values and stale mappings", async () => {
+  const { t, owner, businessId } = await setup();
+  const event = {
+    businessId,
+    code: "A",
+    kind: "count" as const,
+    quantity: 10,
+    day: "2026-12-01",
+    reason: "Opening",
+    requestId: "opening-count-0001",
+  };
+  const id = await owner.mutation(api.inventory.recordEvent, event);
+  expect(await owner.mutation(api.inventory.recordEvent, event)).toBe(id);
+  await expect(t.mutation(api.inventory.recordEvent, event)).rejects.toThrow();
+  await expect(
+    t.query(api.inventory.dashboard, { businessId, refresh: 0 }),
+  ).rejects.toThrow();
+  await expect(
+    owner.mutation(api.inventory.recordEvent, { ...event, quantity: 11 }),
+  ).rejects.toThrow("otros datos");
+  await expect(
+    owner.mutation(api.inventory.recordEvent, {
+      ...event,
+      requestId: "opening-count-0002",
+    }),
+  ).rejects.toThrow("Ya existe");
+  await expect(
+    owner.mutation(api.inventory.recordEvent, { ...event, day: "2026-02-30" }),
+  ).rejects.toThrow("fecha");
+  await expect(
+    owner.mutation(api.inventory.recordEvent, { ...event, quantity: -1 }),
+  ).rejects.toThrow();
+  const mapping = {
+    businessId,
+    name: "Caja",
+    options: "",
+    components: [{ code: "A", units: 6 }],
+    revision: 0,
+  };
+  await owner.mutation(api.inventory.saveMapping, mapping);
+  await expect(
+    owner.mutation(api.inventory.saveMapping, mapping),
+  ).rejects.toThrow("cambió");
+  await expect(
+    owner.mutation(api.inventory.saveMapping, {
+      ...mapping,
+      revision: 1,
+      components: [{ code: "A", units: 0 }],
+    }),
+  ).rejects.toThrow();
+  await expect(
+    owner.mutation(api.inventory.configure, {
+      businessId,
+      warehouse: "Other",
+      targetDays: 3,
+      enabled: false,
+    }),
+  ).rejects.toThrow("reasignar");
+});
+
+test("stock follows only the active sales generation and the common Gmail/sales cutoff", async () => {
+  const { t, owner, businessId } = await setup();
+  await owner.mutation(api.inventory.recordEvent, {
+    businessId,
+    code: "A",
+    kind: "count",
+    quantity: 20,
+    day: "2026-12-01",
+    reason: "Opening",
+    requestId: "opening-count-0001",
+  });
+  const generations = await t.run(async (ctx) => {
+    const settings = await ctx.db.query("inventorySettings").first();
+    await ctx.db.patch(settings!._id, {
+      salesThrough: localTime("2026-12-04", "16"),
+    });
+    await ctx.db.insert("gmailConnections", {
+      businessId,
+      email: "mail@example.test",
+      status: "connected",
+      query: "q",
+      encryptedTokens: "x",
+      lastSyncAt: localTime("2026-12-04", "15"),
+    });
+    await ctx.db.insert("vendtyCoverage", {
+      businessId,
+      ranges: [{ from: "2026-10-01", to: "2026-12-03" }],
+      updatedAt: Date.now(),
+    });
+    const ids = [];
+    for (const quantity of [3, 7]) {
+      const generation = await ctx.db.insert("imports", {
+        businessId,
+        filename: "sales.xlsx",
+        size: 1,
+        objectKey: "key",
+        source: "upload",
+        status: "published",
+        createdAt: Date.now(),
+      });
+      await ctx.db.insert("facts", {
+        businessId,
+        generation,
+        ordinal: 0,
+        day: "2026-12-04",
+        kind: "product",
+        data: {
+          kind: "product",
+          key: "A",
+          label: "Arepa",
+          warehouse: "Local",
+          day: "2026-12-04",
+          hour: "14",
+          quantity,
+          returned: 0,
+          cost: "0",
+        },
+      });
+      ids.push(generation);
+    }
+    await ctx.db.patch(businessId, { activeImportId: ids[0] });
+    return ids;
+  });
+  const first = await owner.query(api.inventory.dashboard, {
+    businessId,
+    refresh: 0,
+  });
+  expect(first.through).toBe(localTime("2026-12-04", "15"));
+  expect(first.stock?.products[0].available).toBe(17);
+  await t.run((ctx) =>
+    ctx.db.patch(businessId, { activeImportId: generations[1] }),
+  );
+  expect(
+    (await owner.query(api.inventory.dashboard, { businessId, refresh: 1 }))
+      .stock?.products[0].available,
+  ).toBe(13);
+});
+
+test("coordinated sync is idempotent and a current-day report never claims full-day coverage", async () => {
+  const { t, owner, businessId } = await setup();
+  await t.run(async (ctx) => {
+    await ctx.db.insert("vendtyConnections", {
+      businessId,
+      email: "mail@example.test",
+      encryptedCredentials: "x",
+      enabled: false,
+      hourLocal: 6,
+      lookbackDays: 3,
+      nextRunAt: Date.now(),
+      revision: 1,
+      coverageStart: "2026-11-01",
+    });
+    await ctx.db.insert("vendtyCoverage", {
+      businessId,
+      ranges: [{ from: "2026-11-01", to: "2026-12-03" }],
+      updatedAt: Date.now(),
+    });
+  });
+  expect(await owner.mutation(api.inventory.sync, { businessId })).toBe(
+    "queued",
+  );
+  expect(await owner.mutation(api.inventory.sync, { businessId })).toBe(
+    "running",
+  );
+  await t.run(async (ctx) => {
+    const runs = await ctx.db.query("vendtyRuns").collect();
+    expect(runs).toHaveLength(1);
+    expect(runs[0]).toMatchObject({ from: "2026-12-03", to: "2026-12-04" });
+    const importId = await ctx.db.insert("imports", {
+      businessId,
+      filename: "sales.xlsx",
+      size: 1,
+      objectKey: "key",
+      source: "vendty",
+      status: "published",
+      createdAt: Date.now(),
+    });
+    await ctx.db.patch(runs[0]._id, { importId, status: "completed" });
+    await confirmVendtyCoverage(ctx, importId);
+    const coverage = await ctx.db.query("vendtyCoverage").first();
+    expect(coverage?.ranges).toEqual([
+      { from: "2026-11-01", to: "2026-12-03" },
+    ]);
+    expect(
+      (await ctx.db.query("inventorySettings").first())?.salesThrough,
+    ).toBe(localTime("2026-12-04", "16"));
+  });
+});

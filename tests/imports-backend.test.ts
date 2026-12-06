@@ -78,6 +78,24 @@ test('business data and invoice detail cannot be accessed by another signed-in o
   await expect(t.query(api.imports.list,{businessId})).rejects.toThrow('no autorizado');
 });
 
+test('summary comparison coverage distinguishes observed filtered dates from confirmed empty dates',async()=>{
+  const {t,user,businessId}=await setup();
+  await t.run(async ctx=>{
+    const generation=await ctx.db.insert('imports',{businessId,filename:'comparison.xlsx',size:1,objectKey:'comparison',source:'upload',status:'published',createdAt:Date.now()});
+    await ctx.db.patch(businessId,{activeImportId:generation,revision:3});
+    await ctx.db.insert('invoiceSummaries',{businessId,generation,key:'one',day:'2026-11-01',data:{day:'2026-11-01',hour:'12',warehouse:'Other',payment:'Cash',internal:false,gross:'1000000'}});
+    await ctx.db.insert('vendtyCoverage',{businessId,ranges:[{from:'2026-11-02',to:'2026-11-02'}],updatedAt:Date.now()});
+  });
+  const args={businessId,from:'2026-11-01',to:'2026-11-03',warehouse:'Local'};
+  const result=await user.query(api.analytics.dashboard,{...args,includeCoverage:true});
+  expect(result.count).toBe(0);
+  expect(result.observedDays).toEqual(['2026-11-01']);
+  expect(result.confirmedRanges).toEqual([{from:'2026-11-02',to:'2026-11-02'}]);
+  expect(result.revision).toBe(3);
+  expect((await user.query(api.analytics.dashboard,args)).observedDays).toBeUndefined();
+  await expect(t.query(api.analytics.dashboard,{...args,includeCoverage:true})).rejects.toThrow();
+});
+
 test('wrapped conflict errors remain reviewable and stale revisions cannot publish',async()=>{
   const {t,businessId}=await setup();
   const importId=await t.mutation(internal.imports.reserve,{businessId,filename:'one.xlsx',size:50,objectKey:'key',source:'upload'});

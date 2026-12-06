@@ -64,9 +64,13 @@ async function coverageData(ctx: any, row: any) {
   );
   for (const run of runs.values() as any) {
     const imported = run.importId ? await ctx.db.get(run.importId) : null;
-    if (imported?.status === "published")
-      ranges.push({ from: run.from, to: run.to });
-    else if (
+    if (imported?.status === "published") {
+      const to =
+        run.to < businessDay(run.createdAt)
+          ? run.to
+          : addDays(businessDay(run.createdAt), -1);
+      if (run.from <= to) ranges.push({ from: run.from, to });
+    } else if (
       run.status === "completed" &&
       imported &&
       importPending.includes(imported.status)
@@ -119,9 +123,13 @@ export async function confirmVendtyCoverage(ctx: any, importId: any) {
     .query("vendtyCoverage")
     .withIndex("by_business", (q: any) => q.eq("businessId", run.businessId))
     .unique();
+  const completeTo =
+    run.to < businessDay(run.createdAt)
+      ? run.to
+      : addDays(businessDay(run.createdAt), -1);
   const ranges = mergeRanges([
     ...(existing?.ranges ?? (row ? (await coverageData(ctx, row)).ranges : [])),
-    { from: run.from, to: run.to },
+    ...(run.from <= completeTo ? [{ from: run.from, to: completeTo }] : []),
   ]);
   if (existing)
     await ctx.db.patch(existing._id, { ranges, updatedAt: Date.now() });
@@ -132,6 +140,18 @@ export async function confirmVendtyCoverage(ctx: any, importId: any) {
       updatedAt: Date.now(),
     });
   await ctx.db.patch(run._id, { coverageStatus: "confirmed" });
+  const inventory = await ctx.db
+    .query("inventorySettings")
+    .withIndex("by_business", (q: any) => q.eq("businessId", run.businessId))
+    .unique();
+  if (inventory) {
+    const through = Math.min(
+      Date.parse(`${addDays(run.to, 1)}T00:00:00-05:00`),
+      Math.floor(run.createdAt / 3600000) * 3600000,
+    );
+    if (through > (inventory.salesThrough ?? 0))
+      await ctx.db.patch(inventory._id, { salesThrough: through });
+  }
   const blocked = await ctx.db
     .query("vendtyRuns")
     .withIndex("by_business_coverage", (q: any) =>
@@ -139,7 +159,7 @@ export async function confirmVendtyCoverage(ctx: any, importId: any) {
     )
     .collect();
   for (const prior of blocked)
-    if (prior.from >= run.from && prior.to <= run.to)
+    if (prior.from >= run.from && prior.to <= completeTo)
       await ctx.db.patch(prior._id, { coverageStatus: "resolved" });
   if (row?.enabled) {
     const start = row.coverageStart ?? ranges[0]?.from;
@@ -202,6 +222,39 @@ async function queue(ctx: any, row: any, range: any) {
     phase: "claimed",
     createdAt: Date.now(),
   });
+}
+export async function queueInventorySync(ctx: any, businessId: any) {
+  const row = await connection(ctx, businessId);
+  if (!row) return "missing";
+  if ((await activeRuns(ctx, businessId)).length) return "running";
+  const coverage = await coverageData(ctx, row);
+  if (coverage.processing) return "running";
+  if (coverage.blocked.length) return "blocked";
+  const counts = await ctx.db
+    .query("inventoryEvents")
+    .withIndex("by_business", (q: any) => q.eq("businessId", businessId))
+    .take(5001);
+  if (counts.length > 5000) return "blocked";
+  const start = counts
+    .filter((event: any) => event.kind === "count")
+    .reduce(
+      (day: string, event: any) =>
+        businessDay(event.at) < day ? businessDay(event.at) : day,
+      addDays(businessDay(), -28),
+    );
+  const gap = coverageGaps(
+    start,
+    addDays(businessDay(), -1),
+    coverage.ranges,
+  )[0];
+  const to = gap
+    ? gap.to < addDays(gap.from, 30)
+      ? gap.to
+      : addDays(gap.from, 30)
+    : businessDay();
+  const from = gap ? gap.from : addDays(to, -1);
+  await queue(ctx, row, { from, to });
+  return "queued";
 }
 export async function requireVendtyRun(ctx: any, runId: any, lease: any) {
   const run = runId ? await ctx.db.get(runId) : null;

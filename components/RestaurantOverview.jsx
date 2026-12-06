@@ -18,12 +18,12 @@ import {
   ShoppingBasket,
 } from "lucide-react";
 import { buildRestaurantInsights } from "../lib/restaurant-insights.mjs";
+import SummaryTrends from "./SummaryTrends";
 import {
   formatMoney as money,
   formatNumber as number,
   formatQuantity as quantity,
   formatPercent as percent,
-  formatDay,
 } from "../lib/analytics-display.mjs";
 
 export function RestaurantLoading() {
@@ -166,10 +166,7 @@ export function RestaurantMetrics({ data, view = "summary" }) {
     ];
   }
   return (
-    <section
-      className="cloud-metrics restaurant-metrics"
-      aria-label={heading}
-    >
+    <section className="cloud-metrics restaurant-metrics" aria-label={heading}>
       {metrics.map(([label, value, note, Icon]) => (
         <Card className="cloud-metric" key={label}>
           <div className="cloud-metric-icon">
@@ -214,58 +211,6 @@ function ModeSwitch({ label, value, onChange, options }) {
   );
 }
 
-function Series({ rows, mode, onSelect, hourly = false }) {
-  const values = rows.map((row) =>
-    mode === "orders" ? BigInt(row.invoiceCount ?? row.count) : BigInt(row.net),
-  );
-  const maximum = values.reduce(
-    (max, value) =>
-      (value < 0n ? -value : value) > max ? (value < 0n ? -value : value) : max,
-    1n,
-  );
-  return (
-    <div
-      className="restaurant-series"
-      role="list"
-      aria-label={hourly ? "Resultados por hora" : "Resultados por fecha"}
-    >
-      {rows.map((row, index) => {
-        const count = row.invoiceCount ?? row.count;
-        const value = values[index];
-        const width =
-          Number(((value < 0n ? -value : value) * 10000n) / maximum) / 100;
-        const label = hourly
-          ? `${row.hour}:00–${row.hour}:59`
-          : formatDay(row.day);
-        const formatted = count
-          ? mode === "orders"
-            ? `${number(count)} facturas`
-            : money(row.net)
-          : "Sin registros";
-        return (
-          <div key={row.day ?? row.hour} role="listitem">
-            <Button
-              variant="ghost"
-              className="restaurant-series-row"
-              onClick={() => onSelect(row)}
-              aria-label={`${label}: ${formatted}. Ver facturas`}
-            >
-              <span>{label}</span>
-              <span className="restaurant-track" aria-hidden="true">
-                <i
-                  className={value < 0n ? "is-negative" : ""}
-                  style={{ width: `${width}%` }}
-                />
-              </span>
-              <strong>{formatted}</strong>
-            </Button>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
 export function ProductInsights({ data, onProduct }) {
   const insight = useMemo(() => buildRestaurantInsights(data), [data]);
   const [mode, setMode] = useState("contribution");
@@ -303,7 +248,13 @@ export function ProductInsights({ data, onProduct }) {
               </div>
               <div>
                 <strong
-                  className={BigInt(product.profit) < 0n ? "cloud-loss" : ""}
+                  className={
+                    BigInt(product.profit) < 0n
+                      ? "cloud-loss"
+                      : BigInt(product.profit) > 0n
+                        ? "cloud-gain"
+                        : ""
+                  }
                 >
                   {money(product.profit)}
                 </strong>
@@ -387,34 +338,24 @@ export function BasketInsight({ data, onExplore }) {
   );
 }
 
-export default function RestaurantOverview({ data, filters, onExplore }) {
+export default function RestaurantOverview({
+  businessId,
+  data,
+  filters,
+  onExplore,
+}) {
   const insight = useMemo(
     () => buildRestaurantInsights(data, filters),
     [data, filters],
   );
-  const [chartMode, setChartMode] = useState("orders");
-  const [showAllHours, setShowAllHours] = useState(false);
   const peak = insight.peakHours[0];
-  const allHours = (data.hourly ?? []).filter(
-    (row) => (row.invoiceCount ?? row.count) > 0,
-  );
-  const rankedHours = [...allHours].sort(
-    (a, b) =>
-      (b.invoiceCount ?? b.count) - (a.invoiceCount ?? a.count) ||
-      a.hour.localeCompare(b.hour),
-  );
-  const sixthCount = rankedHours[5]?.invoiceCount ?? rankedHours[5]?.count ?? 0;
-  const hours = showAllHours
-    ? allHours
-    : rankedHours.filter(
-        (row) => (row.invoiceCount ?? row.count) >= sixthCount,
-      );
   const costWidth =
     insight.costShare === null
       ? 0
       : Math.min(100, Math.max(0, insight.costShare * 100));
   return (
     <div className="restaurant-overview">
+      <SummaryTrends {...{ businessId, data, filters, onExplore }} />
       <div className="restaurant-context">
         <Badge variant="secondary">
           {filters.scope === "external"
@@ -447,67 +388,6 @@ export default function RestaurantOverview({ data, filters, onExplore }) {
         </Card>
       ) : (
         <>
-          <div className="restaurant-chart-heading">
-            <div>
-              <span className="cloud-eyebrow">EL RITMO DEL NEGOCIO</span>
-              <h2>Cuándo se concentra la actividad</h2>
-              <p>Selecciona una fecha o una hora para ver sus facturas.</p>
-            </div>
-            <ModeSwitch
-              label="Qué comparar en los gráficos"
-              value={chartMode}
-              onChange={setChartMode}
-              options={[
-                ["orders", "Facturas"],
-                ["sales", "Ventas sin impuestos"],
-              ]}
-            />
-          </div>
-          <div className="cloud-chart-grid">
-            <Card className="cloud-card">
-              <SectionTitle title="Día a día">
-                Los días sin registros se distinguen de los días con ventas.
-              </SectionTitle>
-              <Series
-                rows={data.daily}
-                mode={chartMode}
-                onSelect={(row) =>
-                  onExplore({ view: "invoices", day: row.day })
-                }
-              />
-            </Card>
-            <Card className="cloud-card">
-              <SectionTitle
-                title={
-                  showAllHours
-                    ? "Horas con registros"
-                    : "Horas con más facturas"
-                }
-                action={
-                  <Button
-                    variant="outline"
-                    onClick={() => setShowAllHours(!showAllHours)}
-                  >
-                    {showAllHours ? "Ver principales" : "Ver todas"}
-                  </Button>
-                }
-              >
-                {showAllHours
-                  ? "Todas las horas con registros."
-                  : "Las primeras seis posiciones, incluidos los empates."}{" "}
-                Totales sumados en las fechas seleccionadas; no son tiempos de
-                preparación.
-              </SectionTitle>
-              <Series
-                rows={hours}
-                mode={chartMode}
-                hourly
-                onSelect={(row) =>
-                  onExplore({ view: "invoices", hour: row.hour })
-                }
-              />
-            </Card>
-          </div>
           <div className="restaurant-finance-grid">
             <Card className="cloud-card">
               <SectionTitle
@@ -538,7 +418,11 @@ export default function RestaurantOverview({ data, filters, onExplore }) {
                       <dt>Queda para otros gastos</dt>
                       <dd
                         className={
-                          BigInt(data.totals.profit) < 0n ? "cloud-loss" : ""
+                          BigInt(data.totals.profit) < 0n
+                            ? "cloud-loss"
+                            : BigInt(data.totals.profit) > 0n
+                              ? "cloud-gain"
+                              : ""
                         }
                       >
                         {percent(insight.contributionShare)}
@@ -565,7 +449,11 @@ export default function RestaurantOverview({ data, filters, onExplore }) {
                   <span>Queda antes de otros gastos</span>
                   <strong
                     className={
-                      BigInt(data.totals.profit) < 0n ? "cloud-loss" : undefined
+                      BigInt(data.totals.profit) < 0n
+                        ? "cloud-loss"
+                        : BigInt(data.totals.profit) > 0n
+                          ? "cloud-gain"
+                          : ""
                     }
                   >
                     {money(data.totals.profit)}

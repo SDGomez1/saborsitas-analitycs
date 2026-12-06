@@ -35,7 +35,8 @@ export const saveConnection=internalMutation({
     const previous=await ctx.db.query("gmailConnections").withIndex("by_business",q=>q.eq("businessId",args.businessId)).unique();
     if(previous) await ctx.db.delete(previous._id);
     const {userId,epoch,...fields}=args;
-    return await ctx.db.insert("gmailConnections",{...fields,status:"connected",query:`(has:attachment filename:xlsx) OR (${INVENTORY_QUERY})`,inventoryOrdersEnabled:true,initialSync:true,attempts:0});
+    const inventory=await ctx.db.query('inventorySettings').withIndex('by_business',q=>q.eq('businessId',args.businessId)).unique();
+    return await ctx.db.insert("gmailConnections",{...fields,status:"connected",query:`(has:attachment filename:xlsx) OR (${INVENTORY_QUERY})`,inventoryOrdersEnabled:true,initialSync:!inventory,attempts:0});
   }
 });
 

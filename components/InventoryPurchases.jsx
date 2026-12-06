@@ -3,6 +3,7 @@
 import { usePaginatedQuery } from "convex/react";
 import { useState } from "react";
 import InventoryDashboard from "./InventoryDashboard.jsx";
+import InventoryStock from "./InventoryStock.jsx";
 import { api } from "../convex/_generated/api";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -182,6 +183,7 @@ export default function InventoryPurchases({ businessId }) {
         role="group"
         aria-label="Vista de compras de inventario"
       >
+        <Button variant={view === "stock" ? "default" : "outline"} aria-pressed={view === "stock"} onClick={() => setView("stock")}>Existencias y reposición</Button>
         <Button
           variant={view === "metrics" ? "default" : "outline"}
           aria-pressed={view === "metrics"}
@@ -197,7 +199,7 @@ export default function InventoryPurchases({ businessId }) {
           Pedidos individuales
         </Button>
       </div>
-      {view === "metrics" ? (
+      {view === "stock" ? <InventoryStock businessId={businessId} /> : view === "metrics" ? (
         <InventoryDashboard businessId={businessId} />
       ) : (
         <InventoryOrderList businessId={businessId} />

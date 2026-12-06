@@ -77,28 +77,23 @@ const cloudLabels = {
 const statusStyles = {
   success: {
     Icon: CircleCheck,
-    className:
-      "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200",
+    className: "border-border bg-muted text-foreground",
   },
   progress: {
     Icon: LoaderCircle,
-    className:
-      "border-blue-200 bg-blue-50 text-blue-800 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-200",
+    className: "border-border bg-muted text-foreground",
   },
   queued: {
     Icon: Clock3,
-    className:
-      "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200",
+    className: "border-border bg-muted text-muted-foreground",
   },
   warning: {
     Icon: TriangleAlert,
-    className:
-      "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200",
+    className: "border-border bg-muted text-foreground",
   },
   error: {
     Icon: CircleX,
-    className:
-      "border-red-200 bg-red-50 text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200",
+    className: "border-destructive/25 bg-destructive/5 text-destructive",
   },
   neutral: {
     Icon: CircleMinus,
@@ -132,10 +127,9 @@ function RunStatus({ item }) {
     item.importStatus &&
     (["published", "superseded"].includes(item.importStatus) ||
       !["failed", "uncertain", "cancelled"].includes(item.status));
-  const [label, tone] =
-    (useImportStatus
-      ? importIndicators[item.importStatus]
-      : runIndicators[item.status]) || ["Estado por confirmar", "neutral"];
+  const [label, tone] = (useImportStatus
+    ? importIndicators[item.importStatus]
+    : runIndicators[item.status]) || ["Estado por confirmar", "neutral"];
   const { Icon, className } = statusStyles[tone];
   const description = useImportStatus
     ? importLabels[item.importStatus] || item.importStatus

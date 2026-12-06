@@ -20,6 +20,7 @@ import type * as gmailActions from "../gmailActions.js";
 import type * as gmailData from "../gmailData.js";
 import type * as http from "../http.js";
 import type * as imports from "../imports.js";
+import type * as inventory from "../inventory.js";
 import type * as inventoryPurchases from "../inventoryPurchases.js";
 import type * as processor from "../processor.js";
 import type * as settings from "../settings.js";
@@ -51,6 +52,7 @@ declare const fullApi: ApiFromModules<{
   gmailData: typeof gmailData;
   http: typeof http;
   imports: typeof imports;
+  inventory: typeof inventory;
   inventoryPurchases: typeof inventoryPurchases;
   processor: typeof processor;
   settings: typeof settings;
