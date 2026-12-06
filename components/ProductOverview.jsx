@@ -1,16 +1,12 @@
 "use client";
 
 import { useState } from "react";
+import ProductSortHeader from "./ProductSortHeader.jsx";
+import { sortProductRows } from "../lib/product-sort.mjs";
+
 import { Card } from "./ui/card";
 import { Button } from "./ui/button";
-import {
-  Table,
-  TableHeader,
-  TableBody,
-  TableRow,
-  TableHead,
-  TableCell,
-} from "./ui/table";
+import { Table, TableHeader, TableBody, TableRow, TableCell } from "./ui/table";
 import {
   formatMoney as money,
   formatPercent as percent,
@@ -19,6 +15,7 @@ import {
 
 export default function ProductOverview({ data, onProduct }) {
   const [showAll, setShowAll] = useState(false);
+  const [sort, setSort] = useState({ key: "net", direction: "desc" });
   const products = data.products ?? [];
   const available = BigInt(data.totals.net) > 0n;
   const core = available
@@ -26,7 +23,7 @@ export default function ProductOverview({ data, onProduct }) {
     : [];
   const last = core.at(-1);
   const negative = products.some((product) => BigInt(product.net) < 0n);
-  const rows = showAll ? products : core;
+  const rows = sortProductRows(showAll ? products : core, sort);
   const max = products.reduce(
     (largest, product) =>
       BigInt(product.net) > largest ? BigInt(product.net) : largest,
@@ -125,10 +122,17 @@ export default function ProductOverview({ data, onProduct }) {
                   "% de ventas",
                   "% acumulado",
                   "Grupo ABC",
-                ].map((label) => (
-                  <TableHead scope="col" key={label}>
+                ].map((label, index) => (
+                  <ProductSortHeader
+                    column={
+                      ["name", "net", "share", "cumulative", "segment"][index]
+                    }
+                    sort={sort}
+                    onSort={setSort}
+                    key={label}
+                  >
                     {label}
-                  </TableHead>
+                  </ProductSortHeader>
                 ))}
               </TableRow>
             </TableHeader>
@@ -151,8 +155,9 @@ export default function ProductOverview({ data, onProduct }) {
           </Table>
           <p className="cloud-card-note">
             A alcanza el 80 %; B continúa hasta el 95 % y C reúne el resto. La
-            concentración mide ventas, no utilidad. La búsqueda del detalle no
-            cambia estos porcentajes.
+            concentración mide ventas, no utilidad. El acumulado conserva el
+            orden original por ventas, aunque ordenes la tabla por otra columna.
+            La búsqueda del detalle no cambia estos porcentajes.
           </p>
         </>
       ) : (

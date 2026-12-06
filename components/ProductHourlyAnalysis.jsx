@@ -1,6 +1,9 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import ProductSortHeader from "./ProductSortHeader.jsx";
+import { sortProductRows } from "../lib/product-sort.mjs";
+
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import { Card } from "./ui/card";
 import { Button } from "./ui/button";
@@ -43,6 +46,7 @@ function HourTooltip({ active, payload }) {
 export default function ProductHourlyAnalysis({ rows, onProduct }) {
   const [hour, setHour] = useState("");
   const [order, setOrder] = useState("net");
+  const [tableSort, setTableSort] = useState({ key: "net", direction: "desc" });
   const hours = useMemo(() => rankHourlyProducts(rows, order), [rows, order]);
   const selected =
     hours.find((row) => row.hour === hour) ??
@@ -91,7 +95,10 @@ export default function ProductHourlyAnalysis({ rows, onProduct }) {
               Ordenar productos por
               <NativeSelect
                 value={order}
-                onChange={(event) => setOrder(event.target.value)}
+                onChange={(event) => {
+                  setOrder(event.target.value);
+                  setTableSort({ key: event.target.value, direction: "desc" });
+                }}
               >
                 <option value="quantity">Unidades vendidas</option>
                 <option value="net">Ventas netas</option>
@@ -163,15 +170,39 @@ export default function ProductHourlyAnalysis({ rows, onProduct }) {
                     </caption>
                     <thead>
                       <tr>
-                        <th scope="col">Producto / código</th>
-                        <th scope="col">Unidades</th>
-                        <th scope="col">Ventas netas</th>
-                        <th scope="col">Facturas con el producto</th>
+                        <ProductSortHeader
+                          column="name"
+                          sort={tableSort}
+                          onSort={setTableSort}
+                        >
+                          Producto / código
+                        </ProductSortHeader>
+                        <ProductSortHeader
+                          column="quantity"
+                          sort={tableSort}
+                          onSort={setTableSort}
+                        >
+                          Unidades
+                        </ProductSortHeader>
+                        <ProductSortHeader
+                          column="net"
+                          sort={tableSort}
+                          onSort={setTableSort}
+                        >
+                          Ventas netas
+                        </ProductSortHeader>
+                        <ProductSortHeader
+                          column="invoiceCount"
+                          sort={tableSort}
+                          onSort={setTableSort}
+                        >
+                          Facturas con el producto
+                        </ProductSortHeader>
                         {onProduct && <th scope="col">Detalle</th>}
                       </tr>
                     </thead>
                     <tbody>
-                      {products.map((product) => (
+                      {sortProductRows(products, tableSort).map((product) => (
                         <tr key={product.code}>
                           <th scope="row">
                             {product.name} · {product.code}

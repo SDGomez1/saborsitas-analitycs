@@ -32,6 +32,8 @@ import { api } from "../convex/_generated/api";
 import PasswordSettings from "./PasswordSettings.jsx";
 import VendtyConnection from "./VendtyConnection.jsx";
 import InventoryPurchases from "./InventoryPurchases.jsx";
+import ProductSortHeader from "./ProductSortHeader.jsx";
+import { sortProductRows } from "../lib/product-sort.mjs";
 import SummaryToolbar from "./SummaryToolbar.jsx";
 import ProductOverview from "./ProductOverview.jsx";
 import ProductHourlyAnalysis from "./ProductHourlyAnalysis.jsx";
@@ -220,17 +222,28 @@ function Loading({ children }) {
     </Card>
   );
 }
-function Table({ headers, children }) {
+function Table({ headers, children, sort, onSort, sortKeys }) {
   return (
     <div className="cloud-tablewrap">
       <UITable>
         <TableHeader>
           <TableRow>
-            {headers.map((h) => (
-              <TableHead key={h} scope="col">
-                {h}
-              </TableHead>
-            ))}
+            {headers.map((h, index) =>
+              sortKeys ? (
+                <ProductSortHeader
+                  key={h}
+                  column={sortKeys[index]}
+                  sort={sort}
+                  onSort={onSort}
+                >
+                  {h}
+                </ProductSortHeader>
+              ) : (
+                <TableHead key={h} scope="col">
+                  {h}
+                </TableHead>
+              ),
+            )}
           </TableRow>
         </TableHeader>
         <TableBody>{children}</TableBody>
@@ -799,9 +812,20 @@ function Workspace({ business, settings }) {
   );
 }
 
-function GroupTable({ rows, label = "Grupo" }) {
+function GroupTable({ rows, label = "Grupo", sort, onSort }) {
   return (
     <Table
+      sort={sort}
+      onSort={onSort}
+      sortKeys={[
+        "name",
+        "quantity",
+        "net",
+        "cost",
+        "profit",
+        "margin",
+        "invoiceCount",
+      ]}
       headers={[
         label,
         "Unidades",
@@ -857,20 +881,17 @@ function Products({ data, initialProduct = "" }) {
   useEffect(() => {
     if (selectedProduct) detailTitle.current?.focus();
   }, [selectedProduct]);
-  const [order, setOrder] = useState("net");
-  const entries = (data[group] ?? [])
-    .filter((row) =>
+  const [sort, setSort] = useState({ key: "net", direction: "desc" });
+  const entries = sortProductRows(
+    (data[group] ?? []).filter((row) =>
       selectedProduct && group === "products"
         ? (row.code ?? row.key) === selectedProduct
         : `${row.label ?? row.name ?? ""} ${row.key ?? row.code ?? ""}`
             .toLocaleLowerCase("es")
             .includes(search.toLocaleLowerCase("es")),
-    )
-    .sort((a, b) => {
-      const x = BigInt(a[order] ?? "0"),
-        y = BigInt(b[order] ?? "0");
-      return x === y ? 0 : x > y ? -1 : 1;
-    });
+    ),
+    sort,
+  );
   return (
     <>
       <ProductOverview data={data} onProduct={selectProduct} />
@@ -922,11 +943,18 @@ function Products({ data, initialProduct = "" }) {
           <Label>
             Ordenar por
             <NativeSelect
-              value={order}
-              onChange={(e) => setOrder(e.target.value)}
+              value={sort.key}
+              onChange={(e) =>
+                setSort({ key: e.target.value, direction: "desc" })
+              }
             >
               <option value="net">Venta sin impuestos</option>
               <option value="profit">Utilidad bruta</option>
+              <option value="name">Nombre</option>
+              <option value="quantity">Unidades</option>
+              <option value="cost">Costo</option>
+              <option value="margin">Margen</option>
+              <option value="invoiceCount">Facturas</option>
             </NativeSelect>
           </Label>
         </div>
@@ -943,6 +971,8 @@ function Products({ data, initialProduct = "" }) {
         )}
         {entries.length ? (
           <GroupTable
+            sort={sort}
+            onSort={setSort}
             rows={entries}
             label={
               group === "products"

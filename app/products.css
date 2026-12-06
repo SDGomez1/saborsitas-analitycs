@@ -150,3 +150,21 @@
     width: 100%;
   }
 }
+.product-sort-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+}
+.product-sort-button svg {
+  flex-shrink: 0;
+}
+.product-sort-button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+  border-radius: 3px;
+}
