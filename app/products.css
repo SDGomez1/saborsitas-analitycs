@@ -1,8 +1,26 @@
+.product-overview,
+.product-hourly {
+  min-width: 0;
+  max-width: 100%;
+}
+.product-overview > .cloud-section-title {
+  flex-wrap: wrap;
+}
+.product-overview > .cloud-section-title > div {
+  min-width: 0;
+}
+.product-overview > .cloud-section-title > button {
+  flex-shrink: 0;
+}
 .product-overview-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
   gap: 32px;
-  margin: 24px 0;
+  margin: 4px 24px 24px;
+  min-width: 0;
+}
+.product-overview-grid > div {
+  min-width: 0;
 }
 .product-concentration {
   padding: 24px;
@@ -21,6 +39,7 @@
 .product-concentration p {
   margin-top: 12px;
   color: var(--muted-foreground);
+  overflow-wrap: anywhere;
 }
 .product-revenue-row {
   display: grid;
@@ -37,6 +56,26 @@
   text-align: left;
   padding: 0;
   height: auto;
+  min-width: 0;
+  max-width: 100%;
+}
+.product-revenue-row > strong {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.product-overview [data-slot="table-container"] {
+  min-width: 0;
+  max-width: 100%;
+}
+.product-overview .cloud-text-cell button {
+  max-width: 260px;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+  justify-content: flex-start;
+  padding-left: 0;
 }
 .product-revenue-track {
   grid-column: 1 / -1;
@@ -67,5 +106,47 @@
   .product-overview-grid {
     grid-template-columns: minmax(0, 1fr);
     gap: 20px;
+    margin: 4px 18px 20px;
+  }
+  .product-concentration {
+    padding: 18px;
+  }
+  .product-overview > .cloud-section-title > button {
+    min-height: 44px;
+    white-space: normal;
+  }
+  .product-hourly > .cloud-controls {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    padding: 16px 18px 0;
+  }
+  .product-hourly > .cloud-controls label {
+    min-width: 0;
+  }
+  .product-hourly > .cloud-controls select {
+    width: 100%;
+    max-width: 100%;
+    min-height: 44px;
+  }
+  .product-hourly .summary-chart-heading {
+    padding: 18px;
+  }
+}
+@media (max-width: 480px) {
+  .product-revenue-row {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 4px;
+    margin-top: 16px;
+  }
+  .product-revenue-row button {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    min-height: 44px;
+  }
+  .product-revenue-row > strong {
+    text-align: left;
+  }
+  .product-overview > .cloud-section-title > button {
+    width: 100%;
   }
 }
