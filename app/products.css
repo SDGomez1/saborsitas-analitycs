@@ -1,0 +1,71 @@
+.product-overview-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 32px;
+  margin: 24px 0;
+}
+.product-concentration {
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--muted);
+  align-self: start;
+}
+.product-concentration > strong {
+  display: block;
+  margin: 14px 0;
+  font-size: clamp(28px, 3vw, 40px);
+  line-height: 1.15;
+  letter-spacing: -1px;
+}
+.product-concentration p {
+  margin-top: 12px;
+  color: var(--muted-foreground);
+}
+.product-revenue-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+  margin-top: 12px;
+  font-size: 13px;
+}
+.product-revenue-row button {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+  padding: 0;
+  height: auto;
+}
+.product-revenue-track {
+  grid-column: 1 / -1;
+  height: 6px;
+  background: var(--muted);
+  border-radius: 4px;
+  overflow: hidden;
+  margin-top: 5px;
+}
+.product-revenue-track span {
+  display: block;
+  height: 100%;
+  background: var(--chart-current);
+  border-radius: inherit;
+}
+.product-hourly {
+  margin-bottom: 24px;
+}
+.product-hourly > .cloud-controls {
+  padding: 16px 20px 0;
+}
+.product-hourly h2 {
+  font-size: 18px;
+  font-weight: 650;
+  margin-bottom: 6px;
+}
+@media (max-width: 760px) {
+  .product-overview-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+}

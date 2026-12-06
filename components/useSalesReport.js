@@ -11,6 +11,7 @@ export function useSalesReport({ business, filters, options, view, enabled }) {
   const args = {
     businessId: business._id,
     ...filters,
+    ...(view === "products" ? { includeProductHours: true } : {}),
     ...(view === "summary" && options.breakdown !== "none"
       ? { breakdown: options.breakdown }
       : {}),

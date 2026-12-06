@@ -175,6 +175,23 @@ test('multi-year reports include leap days and omit unrequested comparison',asyn
   expect(result.current.daily).toHaveLength(1096);
   expect(result.current.daily.some(row=>row.day==='2024-02-29')).toBe(true);
   expect(result).not.toHaveProperty('previous');
+  expect(result.current).not.toHaveProperty('productHourly');
+});
+
+test('product hourly analysis matches live and historical reports without requiring new snapshot fields',async()=>{
+  const {owner,businessId}=await setup();
+  const base={businessId,from:'2026-12-01',to:'2026-12-02',scope:'external' as const,warehouse:'Central',includeProductHours:true};
+  const live=await owner.query(api.analytics.dashboard,{...base,includeCoverage:true});
+  const historical=await owner.action(api.historicalAnalytics.calculate,base);
+  expect(historical.current).toEqual(live);
+  expect(live.productHourly).toHaveLength(24);
+  expect(live.productHourly?.filter(hour=>hour.products.length).map(hour=>hour.hour)).toEqual(['12']);
+  expect(live.productHourly?.[12].products.map(({code,net,quantity,invoiceCount})=>({code,net,quantity,invoiceCount}))).toEqual([
+    {code:'A',net:'70000000',quantity:0.375,invoiceCount:2},
+    {code:'B',net:'70000000',quantity:0.375,invoiceCount:2},
+  ]);
+  const withoutHours=await owner.query(api.analytics.dashboard,{...base,includeProductHours:false});
+  expect(withoutHours).not.toHaveProperty('productHourly');
 });
 
 test('historical reads reject unauthenticated and other-owner access before S3',async()=>{

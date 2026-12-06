@@ -8,7 +8,7 @@ import {filters,breakdown,validate,dashboardResult} from './analyticsShared';
 import {previousPeriod} from '../lib/period-comparison.mjs';
 
 export const calculate=action({
-  args:{...filters,breakdown,comparison:v.optional(v.boolean())},
+  args:{...filters,breakdown,includeProductHours:v.optional(v.boolean()),comparison:v.optional(v.boolean())},
   handler:async(ctx,args):Promise<{current:ReturnType<typeof dashboardResult>,previous?:ReturnType<typeof dashboardResult>}>=>{
     validate(args,3660);
     const {business,metadata}=await ctx.runQuery(internal.analytics.historicalContext,{businessId:args.businessId});

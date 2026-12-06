@@ -3,7 +3,7 @@ import {query,internalQuery} from './_generated/server';
 import {requireBusiness} from './access';
 import {filters,validate,coverageMetadata,dashboardResult} from './analyticsShared';
 
-export const dashboard=query({args:{...filters,includeCoverage:v.optional(v.boolean()),breakdown:v.optional(v.union(v.literal('warehouse'),v.literal('payment')))},handler:async(ctx,args)=>{
+export const dashboard=query({args:{...filters,includeProductHours:v.optional(v.boolean()),includeCoverage:v.optional(v.boolean()),breakdown:v.optional(v.union(v.literal('warehouse'),v.literal('payment')))},handler:async(ctx,args)=>{
   const business=await requireBusiness(ctx,args.businessId);validate(args,3660);
   let headers:any[]=[];let facts:any[]=[];let error:string|undefined;
   if(business.activeImportId){

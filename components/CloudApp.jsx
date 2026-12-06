@@ -33,6 +33,9 @@ import PasswordSettings from "./PasswordSettings.jsx";
 import VendtyConnection from "./VendtyConnection.jsx";
 import InventoryPurchases from "./InventoryPurchases.jsx";
 import SummaryToolbar from "./SummaryToolbar.jsx";
+import ProductOverview from "./ProductOverview.jsx";
+import ProductHourlyAnalysis from "./ProductHourlyAnalysis.jsx";
+import ProductOpportunityInsights from "./ProductInsights.jsx";
 import { addDays } from "../lib/vendty-schedule.mjs";
 import { isLongSalesRange } from "../lib/sales-report-range.mjs";
 import { useSalesReport } from "./useSalesReport";
@@ -846,6 +849,11 @@ function Products({ data, initialProduct = "" }) {
   const [search, setSearch] = useState("");
   const [selectedProduct, setSelectedProduct] = useState(initialProduct);
   const detailTitle = useRef(null);
+  const selectProduct = (product) => {
+    setSelectedProduct(product.code);
+    setSearch("");
+    setGroup("products");
+  };
   useEffect(() => {
     if (selectedProduct) detailTitle.current?.focus();
   }, [selectedProduct]);
@@ -865,14 +873,13 @@ function Products({ data, initialProduct = "" }) {
     });
   return (
     <>
-      <ProductInsights
-        data={data}
-        onProduct={(product) => {
-          setSelectedProduct(product.code);
-          setSearch("");
-          setGroup("products");
-        }}
+      <ProductOverview data={data} onProduct={selectProduct} />
+      <ProductHourlyAnalysis
+        rows={data.productHourly}
+        onProduct={selectProduct}
       />
+      <ProductInsights data={data} onProduct={selectProduct} />
+      <ProductOpportunityInsights data={data} onProduct={selectProduct} />
       <Card className="cloud-card">
         <div className="cloud-section-title">
           <div>
