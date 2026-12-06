@@ -655,8 +655,7 @@ function Workspace({ business, settings }) {
                     options={summaryOptions}
                     business={business}
                     dashboard={dashboard}
-                    onRangeChange={changeRange}
-                    onRecentDays={recentDays}
+                    onRangeChange={setRange}
                     onSelectionChange={(key, value) =>
                       setSelection((previous) => ({
                         ...previous,

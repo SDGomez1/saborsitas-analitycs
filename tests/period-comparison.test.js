@@ -145,7 +145,7 @@ test("metrics preserve money precision, weighted ticket averages and fractional 
     metricValue({ gross: "90071992547409930", count: 3 }, "average"),
     30023997515803310n,
   );
-  assert.equal(metricValue({ gross: "0", count: 0 }, "average"), null);
+  assert.equal(metricValue({ gross: "0", count: 0 }, "average"), 0n);
   assert.equal(metricValue({ quantity: 0.125 }, "quantity"), 125000n);
   assert.equal(relativeChange(150n, 100n), 0.5);
   assert.equal(relativeChange(-50n, -100n), 0.5);
@@ -169,7 +169,22 @@ test("missing days stay gaps while confirmed empty days and filtered observed da
     [0n, 0n, null],
   );
   assert.equal(comparisonReady(data, "2026-12-05"), false);
+  assert.deepEqual(
+    dailySeries(data, "average", "2026-12-05").map((row) => row.value),
+    [0n, 0n, null],
+  );
+  assert.deepEqual(
+    groupedComparison(data, undefined, "average", "day", "2026-12-05").map(
+      (row) => row.currentValue,
+    ),
+    [0n, 0n, null],
+  );
   data.confirmedRanges[0].to = "2026-12-03";
+  assert.equal(
+    groupedComparison(data, undefined, "average", "month", "2026-12-05")[0]
+      .currentValue,
+    0n,
+  );
   assert.equal(comparisonReady(data, "2026-12-05"), true);
   assert.equal(comparisonReady(data, "2026-12-03"), false);
   assert.equal(dailySeries(data, "count", "2026-12-02")[2].value, null);

@@ -1,24 +1,103 @@
 .summary-controls {
-  padding: 14px 16px;
+  padding: 0;
   margin-bottom: 18px;
+}
+.summary-date-trigger {
+  height: 34px;
+  max-width: 100%;
+  font-size: 12px;
+}
+.summary-date-popover {
+  z-index: 100;
+  width: 332px;
+  max-width: calc(100vw - 24px);
+  max-height: var(--radix-popover-content-available-height);
+  overflow: auto;
+  padding: 12px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--card);
+  box-shadow: 0 8px 30px rgb(0 0 0 / 0.12);
+}
+.summary-date-presets {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.summary-date-presets button {
+  justify-content: flex-start;
+  font-size: 12px;
+}
+.range-calendar {
+  --rdp-accent-color: var(--primary);
+  --rdp-accent-background-color: var(--muted);
+  --rdp-range_middle-background-color: var(--muted);
+  --rdp-range_middle-color: var(--foreground);
+  --rdp-day-width: 40px;
+  --rdp-day-height: 40px;
+  --rdp-day_button-width: 36px;
+  --rdp-day_button-height: 36px;
+  margin: 12px auto;
+  font-size: 13px;
+}
+.range-calendar .rdp-month_caption {
+  font-size: 14px;
+}
+.range-calendar .rdp-day {
+  font-size: 13px;
+  font-weight: 400;
+}
+.range-calendar .rdp-selected .rdp-day_button {
+  border-color: transparent;
+}
+.range-calendar .rdp-day_button {
+  border-radius: 50%;
+  transition: background-color 120ms ease;
+}
+.range-calendar
+  .rdp-day:not(.rdp-range_start):not(.rdp-range_end)
+  .rdp-day_button:not(:disabled):hover {
+  background-color: var(--accent);
+  color: var(--foreground);
+}
+.range-calendar .rdp-range_start .rdp-day_button:not(:disabled):hover,
+.range-calendar .rdp-range_end .rdp-day_button:not(:disabled):hover {
+  background-color: color-mix(in srgb, var(--primary) 80%, white);
+}
+.range-calendar button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.summary-date-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
 }
 .summary-controls-main {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 10px;
 }
-.summary-date-fields {
-  display: flex;
-  align-items: flex-end;
-  gap: 8px;
+.summary-controls-main .summary-date-trigger,
+.summary-controls-main .summary-filter-trigger,
+.summary-controls-main select {
+  height: 36px;
+  font-size: 13px;
+  border: 1px solid color-mix(in srgb, var(--foreground) 20%, transparent);
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: 0 2px 0 rgb(0 0 0 / 0.06);
 }
-.summary-date-fields > div {
-  min-width: 0;
+.summary-controls-main .summary-date-trigger:hover,
+.summary-controls-main .summary-filter-trigger:hover,
+.summary-controls-main select:hover {
+  background: var(--accent);
 }
+
 .summary-controls label {
   display: block;
   margin-bottom: 6px;
@@ -26,23 +105,7 @@
   color: var(--muted-foreground);
   font-weight: 500;
 }
-.summary-controls input[type="date"] {
-  width: 142px;
-  height: 34px;
-  padding-inline: 8px;
-  font-size: 12px;
-}
-.summary-date-separator {
-  align-self: flex-end;
-  padding-bottom: 8px;
-  color: var(--muted-foreground);
-  font-size: 12px;
-}
-.summary-preset-buttons {
-  display: flex;
-  gap: 5px;
-  padding-bottom: 1px;
-}
+
 .summary-control-field select {
   height: 34px;
   font-size: 12px;
@@ -55,43 +118,9 @@
   gap: 8px;
   margin-top: 10px;
 }
-.summary-controls-secondary p {
-  margin: 0;
-  font-size: 11px;
-  color: var(--muted-foreground);
-}
 .summary-controls-secondary button {
   font-size: 11px;
   height: 28px;
-}
-.summary-filter-disclosure {
-  margin-top: 7px;
-  border-top: 1px solid var(--border);
-}
-.summary-filter-disclosure > summary {
-  display: flex;
-  width: fit-content;
-  align-items: center;
-  gap: 7px;
-  padding: 11px 0 3px;
-  cursor: pointer;
-  font-size: 12px;
-  list-style: none;
-}
-.summary-filter-disclosure > summary::-webkit-details-marker {
-  display: none;
-}
-.summary-filter-disclosure > summary::after {
-  content: "+";
-  color: var(--muted-foreground);
-}
-.summary-filter-disclosure[open] > summary::after {
-  content: "−";
-}
-.summary-filter-disclosure > summary:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 3px;
-  border-radius: 3px;
 }
 .summary-filter-count {
   min-width: 18px;
@@ -133,17 +162,9 @@
 }
 @media (max-width: 480px) {
   .summary-controls {
-    padding: 12px;
+    padding: 0;
   }
-  .summary-date-fields {
-    width: 100%;
-  }
-  .summary-date-fields > div {
-    flex: 1;
-  }
-  .summary-controls input[type="date"] {
-    width: 100%;
-  }
+
   .summary-controls-main {
     gap: 10px;
   }

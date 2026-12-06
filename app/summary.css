@@ -39,6 +39,17 @@
 .summary-metric:hover {
   border-color: var(--chart-previous);
 }
+.summary-metric:hover,
+.summary-metric:focus-within,
+.summary-metric:has(.summary-help[open]),
+.summary-chart-card:hover,
+.summary-chart-card:focus-within,
+.summary-chart-card:has(.summary-help[open]) {
+  z-index: 10;
+}
+.summary-trends .recharts-tooltip-wrapper {
+  z-index: 60;
+}
 .summary-metric.selected {
   border-color: var(--summary-current);
   box-shadow: 0 0 0 1px

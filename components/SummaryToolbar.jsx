@@ -1,11 +1,11 @@
 "use client";
 
-import { SlidersHorizontal, X } from "lucide-react";
+import { useState } from "react";
+import { Plus, X } from "lucide-react";
 import { Button } from "./ui/button";
-import { Input } from "./ui/input";
+import DateRangePicker from "./DateRangePicker";
 import { Label } from "./ui/label";
 import { NativeSelect } from "./ui/native-select";
-import { formatDay } from "../lib/analytics-display.mjs";
 
 export default function SummaryToolbar({
   filters,
@@ -14,11 +14,11 @@ export default function SummaryToolbar({
   business,
   dashboard,
   onRangeChange,
-  onRecentDays,
   onSelectionChange,
   onOptionsChange,
   onReset,
 }) {
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const chips = [
     selection.hour && {
       key: "hour",
@@ -62,57 +62,22 @@ export default function SummaryToolbar({
       aria-label="Período, comparación y filtros del resumen"
     >
       <div className="summary-controls-main">
-        <div className="summary-date-fields">
-          <div>
-            <Label htmlFor="summary-from">Desde</Label>
-            <Input
-              id="summary-from"
-              type="date"
-              value={filters.from}
-              max={business.to || undefined}
-              onChange={(event) => onRangeChange("from", event.target.value)}
-            />
-          </div>
-          <span aria-hidden="true" className="summary-date-separator">
-            —
-          </span>
-          <div>
-            <Label htmlFor="summary-to">Hasta</Label>
-            <Input
-              id="summary-to"
-              type="date"
-              value={filters.to}
-              max={business.to || undefined}
-              onChange={(event) => onRangeChange("to", event.target.value)}
-            />
-          </div>
-        </div>
-        <div
-          className="summary-preset-buttons"
-          role="group"
-          aria-label="Períodos rápidos hasta el último registro"
-        >
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={!business.to}
-            onClick={() => onRecentDays(7)}
-          >
-            7 días
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={!business.to}
-            onClick={() => onRecentDays(30)}
-          >
-            30 días
-          </Button>
+        <div className="summary-control-field">
+          <Label className="sr-only" htmlFor="summary-date-range">
+            Período
+          </Label>
+          <DateRangePicker
+            from={filters.from}
+            to={filters.to}
+            lastDay={business.to}
+            firstDay={business.from}
+            onChange={onRangeChange}
+          />
         </div>
         <div className="summary-control-field">
-          <Label htmlFor="summary-comparison">Comparar con</Label>
+          <Label className="sr-only" htmlFor="summary-comparison">
+            Comparar con
+          </Label>
           <NativeSelect
             id="summary-comparison"
             value={options.comparison}
@@ -125,7 +90,9 @@ export default function SummaryToolbar({
           </NativeSelect>
         </div>
         <div className="summary-control-field">
-          <Label htmlFor="summary-interval">Agrupar por</Label>
+          <Label className="sr-only" htmlFor="summary-interval">
+            Agrupar por
+          </Label>
           <NativeSelect
             id="summary-interval"
             value={options.interval}
@@ -133,13 +100,15 @@ export default function SummaryToolbar({
               onOptionsChange("interval", event.target.value)
             }
           >
-            <option value="day">Día</option>
-            <option value="week">Semana</option>
-            <option value="month">Mes</option>
+            <option value="day">Por día</option>
+            <option value="week">Por semana</option>
+            <option value="month">Por mes</option>
           </NativeSelect>
         </div>
         <div className="summary-control-field">
-          <Label htmlFor="summary-breakdown">Desglosar por</Label>
+          <Label className="sr-only" htmlFor="summary-breakdown">
+            Desglosar por
+          </Label>
           <NativeSelect
             id="summary-breakdown"
             value={options.breakdown}
@@ -152,27 +121,22 @@ export default function SummaryToolbar({
             <option value="payment">Medio de pago</option>
           </NativeSelect>
         </div>
-      </div>
-      <div className="summary-controls-secondary">
-        <p>
-          Atajos hasta{" "}
-          {business.to
-            ? formatDay(business.to)
-            : "el último registro disponible"}
-          , no hasta hoy.
-        </p>
-        <Button type="button" variant="ghost" size="sm" onClick={onReset}>
-          Restablecer fechas y filtros
-        </Button>
-      </div>
-      <details className="summary-filter-disclosure">
-        <summary>
-          <SlidersHorizontal size={15} aria-hidden="true" />
+        <Button
+          type="button"
+          variant="outline"
+          className="summary-filter-trigger"
+          aria-expanded={filtersOpen}
+          aria-controls="summary-filter-panel"
+          onClick={() => setFiltersOpen(!filtersOpen)}
+        >
+          <Plus size={15} aria-hidden="true" />
           Filtros
           {chips.length > 0 && (
             <span className="summary-filter-count">{chips.length}</span>
           )}
-        </summary>
+        </Button>
+      </div>
+      <div id="summary-filter-panel" hidden={!filtersOpen}>
         <div className="summary-filter-fields">
           <div>
             <Label htmlFor="summary-filter-hour">Hora</Label>
@@ -242,7 +206,12 @@ export default function SummaryToolbar({
             </NativeSelect>
           </div>
         </div>
-      </details>
+        <div className="summary-controls-secondary">
+          <Button type="button" variant="ghost" size="sm" onClick={onReset}>
+            Restablecer fechas y filtros
+          </Button>
+        </div>
+      </div>
       {chips.length > 0 && (
         <div className="summary-filter-chips" aria-label="Filtros aplicados">
           {chips.map((chip) => (

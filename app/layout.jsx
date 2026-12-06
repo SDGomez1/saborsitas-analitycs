@@ -1,3 +1,4 @@
+import "react-day-picker/style.css";
 import "./theme.css";
 import "./globals.css";
 import "./cloud.css";
