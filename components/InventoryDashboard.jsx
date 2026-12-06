@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import DateRangePicker from "./DateRangePicker.jsx";
 import { useQuery } from "convex/react";
 import { api } from "../convex/_generated/api";
 import { Card } from "@/components/ui/card";
@@ -357,16 +358,14 @@ function PurchaseForecast({ data }) {
 
 export default function InventoryDashboard({ businessId }) {
   const [selection, setSelection] = useState({}),
-    [draft, setDraft] = useState(null),
     [error, setError] = useState("");
   const result = useQuery(api.inventoryPurchases.dashboard, {
     businessId,
     ...selection,
   });
-  const dates = draft ?? { from: result?.from ?? "", to: result?.to ?? "" };
+  const dates = { from: result?.from ?? "", to: result?.to ?? "" };
   const data = result?.data;
-  function apply(event) {
-    event.preventDefault();
+  function apply(dates) {
     try {
       validateInventoryRange(dates.from, dates.to);
       setSelection({ ...dates });
@@ -387,46 +386,28 @@ export default function InventoryDashboard({ businessId }) {
           métricas usan la fecha de confirmación del proveedor y no modifican
           las ventas de Vendty.
         </p>
-        <form onSubmit={apply} className="mt-4 flex flex-wrap items-end gap-3">
-          <div>
-            <Label htmlFor="inventory-from">Desde</Label>
-            <Input
-              id="inventory-from"
-              type="date"
-              required
-              value={dates.from}
-              onChange={(event) =>
-                setDraft({ ...dates, from: event.target.value })
-              }
+        <div className="summary-controls mt-4">
+          <div className="summary-controls-main">
+            <DateRangePicker
+              from={dates.from}
+              to={dates.to}
+              lastDay={result?.to}
+              maxDay={null}
+              disabled={!result}
+              onChange={apply}
             />
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setSelection({});
+                setError("");
+              }}
+            >
+              Últimos 90 días registrados
+            </Button>
           </div>
-          <div>
-            <Label htmlFor="inventory-to">Hasta</Label>
-            <Input
-              id="inventory-to"
-              type="date"
-              required
-              value={dates.to}
-              onChange={(event) =>
-                setDraft({ ...dates, to: event.target.value })
-              }
-            />
-          </div>
-          <Button type="submit" disabled={!result}>
-            Aplicar fechas
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => {
-              setSelection({});
-              setDraft(null);
-              setError("");
-            }}
-          >
-            Últimos 90 días registrados
-          </Button>
-        </form>
+        </div>
         {error && (
           <p role="alert" className="mt-3">
             {error}

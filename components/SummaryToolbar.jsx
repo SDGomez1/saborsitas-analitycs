@@ -17,6 +17,7 @@ export default function SummaryToolbar({
   onSelectionChange,
   onOptionsChange,
   onReset,
+  minDay,
 }) {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const chips = [
@@ -71,56 +72,61 @@ export default function SummaryToolbar({
             to={filters.to}
             lastDay={business.to}
             firstDay={business.from}
+            minDay={minDay}
             onChange={onRangeChange}
           />
         </div>
-        <div className="summary-control-field">
-          <Label className="sr-only" htmlFor="summary-comparison">
-            Comparar con
-          </Label>
-          <NativeSelect
-            id="summary-comparison"
-            value={options.comparison}
-            onChange={(event) =>
-              onOptionsChange("comparison", event.target.value)
-            }
-          >
-            <option value="previous">Período anterior</option>
-            <option value="none">Sin comparación</option>
-          </NativeSelect>
-        </div>
-        <div className="summary-control-field">
-          <Label className="sr-only" htmlFor="summary-interval">
-            Agrupar por
-          </Label>
-          <NativeSelect
-            id="summary-interval"
-            value={options.interval}
-            onChange={(event) =>
-              onOptionsChange("interval", event.target.value)
-            }
-          >
-            <option value="day">Por día</option>
-            <option value="week">Por semana</option>
-            <option value="month">Por mes</option>
-          </NativeSelect>
-        </div>
-        <div className="summary-control-field">
-          <Label className="sr-only" htmlFor="summary-breakdown">
-            Desglosar por
-          </Label>
-          <NativeSelect
-            id="summary-breakdown"
-            value={options.breakdown}
-            onChange={(event) =>
-              onOptionsChange("breakdown", event.target.value)
-            }
-          >
-            <option value="none">Sin desglose</option>
-            <option value="warehouse">Almacén</option>
-            <option value="payment">Medio de pago</option>
-          </NativeSelect>
-        </div>
+        {options && (
+          <>
+            <div className="summary-control-field">
+              <Label className="sr-only" htmlFor="summary-comparison">
+                Comparar con
+              </Label>
+              <NativeSelect
+                id="summary-comparison"
+                value={options.comparison}
+                onChange={(event) =>
+                  onOptionsChange("comparison", event.target.value)
+                }
+              >
+                <option value="previous">Período anterior</option>
+                <option value="none">Sin comparación</option>
+              </NativeSelect>
+            </div>
+            <div className="summary-control-field">
+              <Label className="sr-only" htmlFor="summary-interval">
+                Agrupar por
+              </Label>
+              <NativeSelect
+                id="summary-interval"
+                value={options.interval}
+                onChange={(event) =>
+                  onOptionsChange("interval", event.target.value)
+                }
+              >
+                <option value="day">Por día</option>
+                <option value="week">Por semana</option>
+                <option value="month">Por mes</option>
+              </NativeSelect>
+            </div>
+            <div className="summary-control-field">
+              <Label className="sr-only" htmlFor="summary-breakdown">
+                Desglosar por
+              </Label>
+              <NativeSelect
+                id="summary-breakdown"
+                value={options.breakdown}
+                onChange={(event) =>
+                  onOptionsChange("breakdown", event.target.value)
+                }
+              >
+                <option value="none">Sin desglose</option>
+                <option value="warehouse">Almacén</option>
+                <option value="payment">Medio de pago</option>
+              </NativeSelect>
+            </div>
+          </>
+        )}
         <Button
           type="button"
           variant="outline"

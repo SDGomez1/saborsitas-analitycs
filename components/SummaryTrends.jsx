@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { api } from "../convex/_generated/api";
 import { Card } from "./ui/card";
+import WeekdaySales from "./WeekdaySales";
 import { Button } from "./ui/button";
 import { ChartContainer, ChartTooltip } from "./ui/chart";
 import {
@@ -637,6 +638,10 @@ export default function SummaryTrends({
   const togglePrevious = () =>
     setVisibility((value) => (value === "both" ? "current" : "both"));
   const freshness = data.freshness;
+  const exploreChart = (target) => {
+    if (window.matchMedia("(hover: hover) and (pointer: fine)").matches)
+      onExplore(target);
+  };
   return (
     <section
       className="summary-trends"
@@ -816,7 +821,7 @@ export default function SummaryTrends({
                       isAnimationActive={false}
                       onClick={(item) => {
                         const row = item.payload ?? item;
-                        onExplore({
+                        exploreChart({
                           view: "invoices",
                           from: row.day,
                           to: row.endDay,
@@ -957,7 +962,7 @@ export default function SummaryTrends({
                 radius={[3, 3, 0, 0]}
                 isAnimationActive={false}
                 onClick={(row) =>
-                  onExplore({
+                  exploreChart({
                     view: "invoices",
                     hour: row.payload?.day ?? row.day,
                   })
@@ -1010,6 +1015,7 @@ export default function SummaryTrends({
           </div>
         </details>
       </Card>
+      <WeekdaySales data={data} />
       {freshness && (
         <div className="summary-freshness">
           <span>

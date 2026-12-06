@@ -7,7 +7,38 @@ import {
   metricValue,
   relativeChange,
   groupedComparison,
+  weekdaySales,
 } from "../lib/period-comparison.mjs";
+
+test("weekday sales sum exact net amounts and distinguish empty, missing and partial dates", () => {
+  const data = {
+    daily: [
+      { day: "2026-11-30", net: "90071992547409930", count: 1 },
+      { day: "2026-12-01", net: "0", count: 0 },
+      { day: "2026-12-02", net: "0", count: 0 },
+      { day: "2026-12-06", net: "-100", count: 1 },
+      { day: "2026-12-07", net: "200", count: 1 },
+    ],
+    observedDays: ["2026-11-30", "2026-12-06", "2026-12-07"],
+    confirmedRanges: [{ from: "2026-12-01", to: "2026-12-01" }],
+  };
+  const rows = weekdaySales(data, "2026-12-07");
+  assert.equal(rows.length, 7);
+  assert.deepEqual(rows[0], {
+    weekday: 0,
+    total: 90071992547410130n,
+    reportedDays: 2,
+    missingDays: 0,
+    partial: true,
+  });
+  assert.equal(rows[1].total, 0n);
+  assert.equal(rows[1].reportedDays, 1);
+  assert.equal(rows[2].total, null);
+  assert.equal(rows[2].missingDays, 1);
+  assert.equal(rows[3].total, null);
+  assert.equal(rows[3].missingDays, 0);
+  assert.equal(rows[6].total, -100n);
+});
 
 test("comparison uses an immediately preceding equal-length inclusive period across leap days", () => {
   assert.deepEqual(previousPeriod("2024-03-01", "2024-03-07"), {

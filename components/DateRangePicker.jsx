@@ -16,6 +16,9 @@ export default function DateRangePicker({
   to,
   lastDay,
   firstDay,
+  maxDay = lastDay,
+  minDay,
+  disabled = false,
   onChange,
 }) {
   const [open, setOpen] = useState(false);
@@ -24,7 +27,13 @@ export default function DateRangePicker({
   const anchor = parseDay(lastDay || to);
   const apply = (range) => {
     if (!range?.from || !range?.to) return;
-    onChange({ from: dayString(range.from), to: dayString(range.to) });
+    onChange({
+      from:
+        minDay && dayString(range.from) < minDay
+          ? minDay
+          : dayString(range.from),
+      to: minDay && dayString(range.to) < minDay ? minDay : dayString(range.to),
+    });
     setOpen(false);
   };
   const preset = (kind) => {
@@ -57,6 +66,8 @@ export default function DateRangePicker({
     >
       <Popover.Trigger asChild>
         <Button
+          type="button"
+          disabled={disabled}
           id="summary-date-range"
           variant="outline"
           className="summary-date-trigger"
@@ -87,34 +98,43 @@ export default function DateRangePicker({
               ["week", "Semana pasada"],
               ["month", "Mes pasado"],
               ["all", "Todo el período"],
-            ].map(([key, label]) => (
-              <Button
-                key={key}
-                variant="ghost"
-                size="sm"
-                disabled={!anchor}
-                onClick={() => preset(key)}
-              >
-                {label}
-              </Button>
-            ))}
+            ]
+              .filter(([key]) => key !== "all" || firstDay)
+              .map(([key, label]) => (
+                <Button
+                  type="button"
+                  key={key}
+                  variant="ghost"
+                  size="sm"
+                  disabled={!anchor}
+                  onClick={() => preset(key)}
+                >
+                  {label}
+                </Button>
+              ))}
           </div>
           <Calendar
             mode="range"
             selected={draft}
             onSelect={setDraft}
+            resetOnSelect
+            required
             month={month}
             onMonthChange={setMonth}
-            disabled={anchor ? { after: anchor } : undefined}
+            disabled={[
+              ...(maxDay ? [{ after: parseDay(maxDay) }] : []),
+              ...(minDay ? [{ before: parseDay(minDay) }] : []),
+            ]}
             autoFocus
           />
           <div className="summary-date-footer">
             <Popover.Close asChild>
-              <Button variant="ghost" size="sm">
+              <Button type="button" variant="ghost" size="sm">
                 Cancelar
               </Button>
             </Popover.Close>
             <Button
+              type="button"
               size="sm"
               disabled={!draft?.from || !draft?.to}
               onClick={() => apply(draft)}
