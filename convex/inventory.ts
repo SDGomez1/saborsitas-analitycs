@@ -413,7 +413,7 @@ export const dashboard = query({
             salesThrough,
             Math.floor(gmail.lastSyncAt / 3600000) * 3600000,
           )
-        : null;
+        : salesThrough;
     const latestCounts = new Map<string, number>();
     for (const event of events)
       if (
@@ -456,7 +456,9 @@ export const dashboard = query({
             options: item.options,
           });
     const hasReview = purchases.some((row: any) => row.status === "review");
+    const purchasesPending = !gmail?.lastSyncAt || gmail.status === "syncing";
     const stale =
+      purchasesPending ||
       !through ||
       Date.now() - through > 2 * 3600000 ||
       !vendty ||
@@ -498,6 +500,7 @@ export const dashboard = query({
         ).values(),
       ],
       through,
+      purchasesPending,
       stale,
       gmail: gmail
         ? {

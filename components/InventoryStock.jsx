@@ -496,8 +496,10 @@ export default function InventoryStock({ businessId }) {
       <Card className="cloud-card p-6!">
         <h2>Existencias y reposición</h2>
         <p>
-          Saldo estimado hasta {date(data.through)}. Se usan las horas completas
-          cubiertas por ambas fuentes.
+          Saldo estimado hasta {date(data.through)}.{" "}
+          {data.purchasesPending
+            ? "Compras en sincronización: saldo provisional con los pedidos importados hasta ahora."
+            : "Se usan las horas completas cubiertas por ambas fuentes."}
         </p>
         <p>
           Gmail: {date(data.gmail?.lastSyncAt)} ·{" "}

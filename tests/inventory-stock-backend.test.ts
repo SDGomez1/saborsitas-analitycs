@@ -279,6 +279,21 @@ test("stock follows only the active sales generation and the common Gmail/sales 
   });
   expect(historical.through).toBe(localTime("2026-12-04"));
   expect(historical.stock?.products[0].available).toBe(20);
+  await t.run(async (ctx) => {
+    const gmail = await ctx.db.query("gmailConnections").first();
+    await ctx.db.patch(gmail!._id, {
+      lastSyncAt: undefined,
+      status: "syncing",
+    });
+  });
+  const pending = await owner.query(api.inventory.dashboard, {
+    businessId,
+    refresh: 3,
+  });
+  expect(pending.purchasesPending).toBe(true);
+  expect(pending.stale).toBe(true);
+  expect(pending.stock?.products[0].available).toBe(20);
+  expect(pending.stock?.products[0].suggested).toBe(null);
 });
 
 test("coordinated sync is idempotent and a current-day report never claims full-day coverage", async () => {
