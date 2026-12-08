@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../convex/_generated/api";
 import { Button } from "./ui/button";
@@ -790,18 +790,17 @@ function StockTable({ data }) {
 }
 
 export default function InventoryStock({ businessId }) {
-  const [refresh, setRefresh] = useState(0);
-  useEffect(() => {
-    const timer = setInterval(() => setRefresh((value) => value + 1), 60000);
-    return () => clearInterval(timer);
-  }, []);
-  const result = useQuery(api.inventory.dashboard, { businessId, refresh });
-  const [lastResult, setLastResult] = useState({ businessId, data: undefined });
+  const result = useQuery(api.inventory.dashboard, { businessId, refresh: 0 });
+  const [lastResult, setLastResult] = useState({
+    businessId,
+    data: undefined,
+    receivedAt: null,
+  });
   if (
     result !== undefined &&
     (lastResult.businessId !== businessId || lastResult.data !== result)
   )
-    setLastResult({ businessId, data: result });
+    setLastResult({ businessId, data: result, receivedAt: Date.now() });
   const data =
     result ??
     (lastResult.businessId === businessId ? lastResult.data : undefined);
@@ -831,6 +830,15 @@ export default function InventoryStock({ businessId }) {
       {data.stock && <StockTable data={data} />}
       <Card className="cloud-card p-6!">
         <h2>Existencias y reposición</h2>
+        {lastResult.receivedAt && (
+          <p className="text-sm text-muted-foreground">
+            Última actualización recibida:{" "}
+            <time dateTime={new Date(lastResult.receivedAt).toISOString()}>
+              {date(lastResult.receivedAt)}
+            </time>{" "}
+            · Bogotá. Los datos se actualizan en vivo.
+          </p>
+        )}
         <p>
           Saldo estimado hasta {date(data.through)}.{" "}
           {data.purchasesPending
