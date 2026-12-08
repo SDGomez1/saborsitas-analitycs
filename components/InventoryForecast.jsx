@@ -41,20 +41,62 @@ export default function InventoryForecast({ businessId }) {
   const [days, setDays] = useState("");
   const [request, setRequest] = useState({});
   const [now, setNow] = useState(Date.now);
+  const [copyState, setCopyState] = useState({});
   const pending = useRef(false);
   const key = JSON.stringify([businessId, days]);
   const result = request.key === key ? request.result : null;
   const loading = request.key === key && request.loading;
-  const outdated =
+  const isOutdated = (at) =>
     result &&
     (business?._id !== businessId ||
       business?.revision !== result.revision ||
-      now - result.calculatedAt > 120000 ||
-      now - result.through > 2 * 3600000);
+      at - result.calculatedAt > 120000 ||
+      at - result.through > 2 * 3600000);
+  const outdated = isOutdated(now);
+  const purchaseRows =
+    result?.products.filter(
+      (row) => Number.isSafeInteger(row.suggested) && row.suggested > 0,
+    ) ?? [];
+  const purchaseText = result
+    ? [
+        `Compra sugerida · ${result.warehouse}`,
+        `Cobertura: ${date(result.through)} – ${date(result.until)}`,
+        "",
+        ...purchaseRows.map(
+          (row) =>
+            `${formatProductName(row.name)} (${row.code}): ${number(row.suggested)} ${row.suggested === 1 ? "unidad" : "unidades"}`,
+        ),
+        "",
+        `Total: ${number(purchaseRows.reduce((sum, row) => sum + row.suggested, 0))} unidades individuales (no cajas).`,
+        ...(result.blockedCount > 0
+          ? [
+              "",
+              "Lista parcial. Pendientes de verificar, no incluidos:",
+              ...result.products
+                .filter((row) => row.suggested === null)
+                .map((row) => `${formatProductName(row.name)} (${row.code})`),
+            ]
+          : []),
+      ].join("\n")
+    : "";
+  const copyStatus = copyState.result === result ? copyState.status : null;
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30000);
     return () => clearInterval(timer);
   }, []);
+  async function copyPurchase() {
+    if (isOutdated(Date.now()) || !purchaseRows.length) {
+      setNow(Date.now());
+      return;
+    }
+    setCopyState({ result, status: "copying" });
+    try {
+      await navigator.clipboard.writeText(purchaseText);
+      setCopyState({ result, status: "copied" });
+    } catch {
+      setCopyState({ result, status: "manual" });
+    }
+  }
   async function run(event) {
     event.preventDefault();
     if (pending.current) return;
@@ -160,6 +202,49 @@ export default function InventoryForecast({ businessId }) {
               sin cobertura confirmada y podrían estar incompletos.
             </p>
           )}
+          <div className="mt-4 space-y-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={
+                outdated || !purchaseRows.length || copyStatus === "copying"
+              }
+              onClick={copyPurchase}
+              aria-describedby="purchase-copy-status"
+            >
+              {copyStatus === "copying"
+                ? "Copiando…"
+                : "Copiar cantidades de compra"}
+            </Button>
+            <p
+              id="purchase-copy-status"
+              role="status"
+              className="text-sm text-muted-foreground"
+            >
+              {outdated
+                ? "Actualiza el cálculo para copiar las cantidades."
+                : !purchaseRows.length
+                  ? "No hay cantidades verificadas mayores que cero para copiar."
+                  : copyStatus === "copied"
+                    ? "Cantidades copiadas. Ya puedes pegarlas en un mensaje."
+                    : copyStatus === "manual"
+                      ? "No se pudo acceder al portapapeles. Selecciona y copia el texto de abajo."
+                      : "Copia los productos con compra sugerida mayor que cero, en unidades individuales."}
+            </p>
+            {!outdated && copyStatus === "manual" && (
+              <>
+                <Label htmlFor="purchase-copy-text">Texto de la compra</Label>
+                <textarea
+                  id="purchase-copy-text"
+                  className="w-full rounded-md border bg-background p-3 text-sm"
+                  rows={Math.min(12, purchaseText.split("\n").length)}
+                  readOnly
+                  value={purchaseText}
+                  onFocus={(event) => event.target.select()}
+                />
+              </>
+            )}
+          </div>
           <Table className="mt-4">
             <TableHeader>
               <TableRow>
