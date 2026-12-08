@@ -127,10 +127,7 @@ function PurchaseProducts({ products }) {
       <div className="cloud-section-title">
         <div>
           <h2>Dónde se concentra la compra</h2>
-          <p>
-            Ordenado por valor de productos, sin repartir envío ni impuestos. El
-            costo promedio se pondera por cantidad.
-          </p>
+          <p>Valor de productos sin envío ni impuestos.</p>
         </div>
       </div>
       <Label htmlFor="purchase-product-search">Buscar producto u opción</Label>
@@ -224,9 +221,7 @@ function PurchaseProducts({ products }) {
         </Button>
       )}
       <p className="mt-4 text-sm text-muted-foreground">
-        Cada opción se mantiene separada. El cambio compara las dos últimas
-        confirmaciones con fechas u horas distintas; las líneas del mismo
-        momento se agrupan por cantidad.
+        Costos por presentación. El cambio compara las dos últimas compras.
       </p>
     </Card>
   );
@@ -236,20 +231,14 @@ function PurchaseAssociations({ data }) {
   return (
     <Card className="cloud-card p-6!">
       <h2>Productos que repones juntos</h2>
-      <p className="mb-4">
-        Patrones dentro de los pedidos registrados. Cada producto cuenta una vez
-        por pedido.
-      </p>
+      <p className="mb-4">Cada producto cuenta una vez por pedido.</p>
       {data.orderCount < 10 ? (
         <p>
           Se necesitan al menos 10 pedidos recibidos en el período para comparar
           patrones. Hay {number(data.orderCount)}.
         </p>
       ) : !data.associations.length ? (
-        <p>
-          No hay parejas con al menos 3 pedidos conjuntos y una frecuencia
-          superior a la esperada por la presencia habitual de cada producto.
-        </p>
+        <p>No hay combinaciones suficientemente frecuentes para mostrar.</p>
       ) : (
         <ul className="space-y-4">
           {data.associations.map((pair) => (
@@ -279,11 +268,8 @@ function PurchaseAssociations({ data }) {
         </ul>
       )}
       <p className="mt-4 text-sm text-muted-foreground">
-        Se comparan hasta {data.associationProductLimit} variantes recurrentes
-        de mayor gasto y se muestran hasta 10 parejas. Los mínimos de 10 pedidos
-        y 3 coincidencias son filtros de presentación, no pruebas de
-        significancia. Estos patrones no indican causalidad ni preferencias de
-        los clientes.
+        Hasta 10 parejas entre {data.associationProductLimit} variantes de mayor
+        gasto. Son patrones de compra al proveedor, no preferencias de clientes.
       </p>
     </Card>
   );
@@ -295,13 +281,12 @@ function PurchaseForecast({ data }) {
     <Card className="cloud-card p-6!">
       <h2>Próximo pedido registrado</h2>
       <p className="mb-4">
-        Estimación provisional de su tamaño y valor, condicionada a que se
-        registre otro pedido.
+        Tamaño y valor estimados según tus pedidos anteriores.
       </p>
       {!forecast ? (
         <p>
-          Se necesitan 13 pedidos recibidos para contrastar la proyección con el
-          último pedido. Hay {number(data.orderCount)} en el período.
+          Se necesitan 13 pedidos recibidos. Hay {number(data.orderCount)} en el
+          período.
         </p>
       ) : (
         <>
@@ -325,32 +310,21 @@ function PurchaseForecast({ data }) {
                   .
                 </p>
                 <p>
-                  Escenarios según errores históricos: {format(projection.low)}{" "}
-                  a {format(projection.high)}.
-                </p>
-                <p>
-                  Error absoluto promedio: {format(projection.mae)} en{" "}
-                  {number(projection.evaluationCount)} pruebas históricas.
-                  Referencia del último pedido: {format(projection.baselineMae)}
-                  .
+                  Rango orientativo: {format(projection.low)} a{" "}
+                  {format(projection.high)}.
                 </p>
               </div>
             ))}
           </div>
           <p className="mt-4 text-sm text-muted-foreground">
-            Cada prueba usa únicamente pedidos anteriores. Se conserva el
-            promedio de 5 pedidos solo si reduce el error frente al último
-            pedido. La selección del método usa esas mismas pruebas: el error
-            mostrado no garantiza precisión futura. Los escenarios no son
-            intervalos de confianza; incluso un historial constante puede
-            cambiar.
+            Los rangos se basan en errores históricos y no garantizan el valor
+            del próximo pedido.
           </p>
         </>
       )}
       <p className="mt-4 text-sm text-muted-foreground">
-        No estima la fecha del próximo pedido, demanda de ventas, existencias ni
-        cuánto debes reponer. Las unidades conservan la presentación del
-        proveedor, incluidas las cajas.
+        Esta proyección no indica cuánto reponer. Para eso, usa «Próxima
+        compra». Cantidades en presentaciones del proveedor, incluidas cajas.
       </p>
     </Card>
   );
@@ -380,12 +354,8 @@ export default function InventoryDashboard({ businessId }) {
       className="space-y-4"
     >
       <Card className="cloud-card p-6!">
-        <h2>Qué estás comprando para vender</h2>
-        <p>
-          Pedidos recibidos de Sabrositas, según los correos importados. Las
-          métricas usan la fecha de confirmación del proveedor y no modifican
-          las ventas de Vendty.
-        </p>
+        <h2>Análisis de compras</h2>
+        <p>Pedidos recibidos, por fecha de confirmación del proveedor.</p>
         <div className="summary-controls mt-4">
           <div className="summary-controls-main">
             <DateRangePicker
@@ -416,8 +386,7 @@ export default function InventoryDashboard({ businessId }) {
         {result && (
           <p className="mt-3 text-sm text-muted-foreground">
             Período consultado: {formatDay(result.from)} –{" "}
-            {formatDay(result.to)}. Unidades de compra según presentación; una
-            caja no se convierte en arepas individuales.
+            {formatDay(result.to)}. Cantidades en presentaciones del proveedor.
           </p>
         )}
         {result?.hasReview && (

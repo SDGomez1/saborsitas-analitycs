@@ -51,7 +51,7 @@ const metrics = [
   {
     key: "count",
     label: "Facturas",
-    note: "Cada factura cuenta una vez. No equivale a clientes únicos.",
+    note: "No equivale a clientes únicos.",
     type: "count",
   },
   {
@@ -69,7 +69,7 @@ const metrics = [
   {
     key: "quantity",
     label: "Unidades",
-    note: "Unidades informadas en Vendty. No se descuentan devoluciones otra vez.",
+    note: "Unidades informadas en Vendty.",
     type: "quantity",
   },
 ];
@@ -660,8 +660,8 @@ export default function SummaryTrends({
       </div>
       {!compare && !comparisonReady(data) && (
         <p className="summary-coverage" role="status">
-          Totales parciales · Hay fechas sin reportes o un período en curso.
-          Los días sin reportes no representan ventas en cero.
+          Totales parciales: hay fechas sin reportes o en curso. No equivalen a
+          ventas en cero.
         </p>
       )}
       {compare && (!previous || previous.error || !comparable) && (
@@ -1028,10 +1028,6 @@ export default function SummaryTrends({
               Cobertura de ventas actualizada:{" "}
               {dateTime(freshness.salesCoverageUpdatedAt)}. Importación
               registrada: {dateTime(freshness.salesImportCreatedAt)}.
-            </p>
-            <p>
-              Estas fechas pertenecen a las fuentes; cambiar filtros o volver a
-              dibujar un gráfico no sincroniza ventas ni correos.
             </p>
           </Help>
           <Button

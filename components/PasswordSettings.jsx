@@ -56,10 +56,10 @@ export default function PasswordSettings() {
     <Card className="cloud-card">
       <div className="cloud-section-title">
         <div>
-          <h2>Seguridad de tu cuenta</h2>
+          <h2>Contraseña</h2>
           <p>
-            Elige una contraseña de al menos 10 caracteres. Al cambiarla, se
-            cerrará tu sesión en otros navegadores o dispositivos.
+            Al cambiarla, se cerrará tu sesión en otros navegadores y
+            dispositivos.
           </p>
         </div>
       </div>

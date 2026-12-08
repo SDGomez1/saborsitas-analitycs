@@ -118,34 +118,13 @@ const viewIcons = {
   connections: Plug,
 };
 const viewHeadings = {
-  summary: [
-    "Tu negocio, de un vistazo",
-    "Entiende qué deja la venta y dónde poner la atención.",
-  ],
-  products: [
-    "Tus productos",
-    "Explora qué se vende y cuánto aporta cada producto.",
-  ],
-  baskets: [
-    "Compras conjuntas",
-    "Descubre qué productos aparecen juntos en las facturas.",
-  ],
-  invoices: [
-    "Tus facturas",
-    "Consulta el detalle de las ventas del período seleccionado.",
-  ],
-  imports: [
-    "Tus reportes",
-    "Sube tus archivos de ventas, revisa su estado y descarga los originales.",
-  ],
-  connections: [
-    "Conexiones y actualizaciones",
-    "Conecta Vendty o Gmail para mantener tus ventas al día.",
-  ],
-  inventory: [
-    "Inventario",
-    "Consulta existencias, reposición y compras de inventario.",
-  ],
+  summary: "Resumen",
+  products: "Productos",
+  baskets: "Compras conjuntas",
+  invoices: "Facturas",
+  imports: "Reportes",
+  connections: "Conexiones",
+  inventory: "Inventario",
 };
 
 function margin(profit, net) {
@@ -351,12 +330,7 @@ function CreateBusiness() {
   return (
     <main className="cloud-shell cloud-onboarding">
       <Card className="cloud-card">
-        <span className="cloud-eyebrow">COMENCEMOS</span>
         <h1>Agrega tu negocio</h1>
-        <p>
-          Aquí podrás guardar los reportes de tu negocio y consultar sus ventas
-          de forma privada.
-        </p>
         <form onSubmit={submit}>
           <Label>
             Nombre del negocio
@@ -607,9 +581,6 @@ function Workspace({ business, settings }) {
             <strong>{business.name}</strong>
           </div>
           <WorkspaceNavigation view={view} onSelect={selectView} />
-          <p className="cloud-sidebar-note">
-            Tus ventas, reportes y conexiones en un solo lugar.
-          </p>
         </aside>
         <main
           className="cloud-shell cloud-workspace-main"
@@ -618,9 +589,7 @@ function Workspace({ business, settings }) {
         >
           <div className="cloud-title-row">
             <div>
-              <span className="cloud-eyebrow">ANÁLISIS DE VENTAS</span>
-              <h1>{viewHeadings[view][0]}</h1>
-              <p>{viewHeadings[view][1]}</p>
+              <h1>{viewHeadings[view]}</h1>
             </div>
             <Button
               variant="default"
@@ -683,10 +652,10 @@ function Workspace({ business, settings }) {
                           : report.loading
                             ? "Calculando el reporte con los filtros seleccionados…"
                             : report.calculated
-                              ? "Reporte histórico calculado para los filtros seleccionados."
+                              ? "Reporte calculado."
                               : report.comparisonOverflow
                                 ? "Calcula el reporte para incluir el período anterior."
-                                : "Calcula el reporte para consultar los resultados de este período."}
+                                : "Calcula el reporte de este período."}
                       </p>
                       <Button
                         type="button"
@@ -707,10 +676,9 @@ function Workspace({ business, settings }) {
                 )}
                 {!hasRange ? (
                   <Card className="cloud-card">
-                    <Empty title="Tu primer análisis empieza con un reporte">
-                      Ve a Reportes y sube el Excel de Transacciones de Vendty,
-                      o conecta tu cuenta en Conexiones para traerlo
-                      automáticamente.
+                    <Empty title="Aún no hay ventas">
+                      Importa un reporte de Transacciones o conecta Vendty desde
+                      Conexiones.
                     </Empty>
                   </Card>
                 ) : report.historical && !dashboard ? null : dashboard ===
@@ -719,10 +687,7 @@ function Workspace({ business, settings }) {
                 ) : dashboard.error ? (
                   <Card className="cloud-card cloud-query-error">
                     <Notice kind="warning">{dashboard.error}</Notice>
-                    <p>
-                      Acorta el rango de fechas para consultar el análisis. Tus
-                      reportes y conexiones siguen disponibles.
-                    </p>
+                    <p>Prueba con un período más corto.</p>
                   </Card>
                 ) : (
                   <>
@@ -738,9 +703,7 @@ function Workspace({ business, settings }) {
                         )}{" "}
                         facturas seleccionadas · {filters.from} al {filters.to}
                       </span>
-                      <span>
-                        Pesos colombianos · Datos de los reportes disponibles
-                      </span>
+                      <span>Valores en COP</span>
                     </div>
                     {view !== "summary" && (
                       <RestaurantMetrics data={dashboard} view={view} />
@@ -772,18 +735,19 @@ function Workspace({ business, settings }) {
                   />
                 )}
                 {dashboard && !dashboard.error && (
-                  <div className="cloud-method-note">
-                    <strong>Cómo leer estos resultados</strong>
+                  <details className="cloud-method-note">
+                    <summary className="cursor-pointer">
+                      Sobre estos datos
+                    </summary>
                     <p>
-                      Se usan las fechas y horas del reporte. Un día sin
-                      registros no confirma que no hubo ventas. La utilidad
-                      bruta todavía no descuenta gastos como arriendo, nómina o
+                      Las fechas sin reportes no equivalen a ventas en cero. La
+                      utilidad bruta no descuenta gastos operativos ni
                       comisiones.
                     </p>
                     {typeof dashboard.coverage === "string" && (
                       <p>{dashboard.coverage}</p>
                     )}
-                  </div>
+                  </details>
                 )}
               </>
             )}
@@ -1000,10 +964,7 @@ function Baskets({ data }) {
         <div className="cloud-section-title">
           <div>
             <h2>Productos que se venden juntos</h2>
-            <p>
-              Cada pareja cuenta una sola vez por factura, incluso si un
-              producto aparece en varias líneas.
-            </p>
+            <p>Cada pareja cuenta una vez por factura.</p>
           </div>
         </div>
         {data.baskets?.length ? (
@@ -1036,10 +997,8 @@ function Baskets({ data }) {
           </Empty>
         )}
         <p className="cloud-card-note">
-          A es el primer producto de la pareja y B el segundo. Por ejemplo, un
-          40 % en «compras de A con B» significa que 4 de cada 10 facturas con A
-          también tienen B. Que se compren juntos no significa que uno provoque
-          la compra del otro.
+          A es el primer producto y B el segundo. «A con B» indica qué
+          porcentaje de las facturas con A incluye B.
         </p>
       </Card>
     </>
@@ -1063,11 +1022,8 @@ function Invoices({ businessId, filters }) {
     <Card className="cloud-card">
       <div className="cloud-section-title">
         <div>
-          <h2>Consulta el detalle de tus facturas</h2>
-          <p>
-            Pulsa el número de una factura para ver sus productos. Si el detalle
-            está archivado, puedes consultar el Excel original en Reportes.
-          </p>
+          <h2>Detalle de facturas</h2>
+          <p>Selecciona una factura para ver sus productos.</p>
         </div>
       </div>
       {selected && (
@@ -1290,11 +1246,7 @@ function Imports({ businessId, settings }) {
         <div className="cloud-section-title">
           <div>
             <h2>Subir un reporte de ventas</h2>
-            <p>
-              Sube el Excel del reporte «Exportar facturas (Transacciones)» de
-              Vendty. Guardamos el original y comprobamos sus valores antes de
-              incluirlos en el análisis.
-            </p>
+            <p>Usa el Excel «Exportar facturas (Transacciones)» de Vendty.</p>
           </div>
           <Badge variant="secondary" className="cloud-file-type">
             XLSX · hasta 20 MB
@@ -1316,8 +1268,7 @@ function Imports({ businessId, settings }) {
           <div className="cloud-file-icon" aria-hidden="true">
             <FileSpreadsheet className="size-6" />
           </div>
-          <h3>Trae tus reportes a un solo lugar</h3>
-          <p>Arrastra un archivo o selecciónalo desde tu equipo.</p>
+          <p>Arrastra el archivo aquí o selecciónalo desde tu equipo.</p>
           <Input
             ref={input}
             type="file"
@@ -1349,10 +1300,6 @@ function Imports({ businessId, settings }) {
         <div className="cloud-section-title">
           <div>
             <h2>Historial de importaciones</h2>
-            <p>
-              Si un archivo no se puede cargar, los datos que ya ves en el
-              análisis se conservan.
-            </p>
           </div>
         </div>
         {imports === undefined ? (
@@ -1506,17 +1453,9 @@ function Connections({ businessId, settings }) {
       <Card className="cloud-card">
         <div className="cloud-section-title">
           <div>
-            <span className="cloud-eyebrow">FUENTES CONECTADAS</span>
             <h2>Pedidos y reportes por Gmail</h2>
-            <p>
-              Conecta tu correo para importar las confirmaciones de pedidos de
-              Sabrositas como inventario recibido y los reportes de ventas en
-              Excel.
-            </p>
-            <p>
-              Sincronización automática cada lunes a las 8:00 a. m., hora de
-              Bogotá. También puedes buscar correos en cualquier momento.
-            </p>
+            <p>Importa pedidos confirmados de Sabrositas y reportes Excel.</p>
+            <p>Búsqueda automática: lunes, 8:00 a. m. (Colombia).</p>
           </div>
           <Badge
             variant="secondary"
@@ -1569,7 +1508,7 @@ function Connections({ businessId, settings }) {
                     run(async () => {
                       await sync({ businessId });
                       setMessage(
-                        "Búsqueda solicitada. Los pedidos aparecerán en Compras de inventario y los archivos Excel en Reportes.",
+                        "Búsqueda solicitada. Revisa los resultados en Inventario y Reportes.",
                       );
                     })
                   }
@@ -1627,9 +1566,8 @@ function Connections({ businessId, settings }) {
           ) : (
             <>
               <p>
-                Te recomendamos usar un correo dedicado a los reportes del
-                negocio. Darás permiso para leer sus mensajes; la aplicación no
-                envía ni elimina correos.
+                Darás permiso para leer los mensajes. La aplicación no envía ni
+                elimina correos.
               </p>
               <Button
                 variant="default"
@@ -1676,15 +1614,6 @@ function Connections({ businessId, settings }) {
         </div>
       </Card>
       <PasswordSettings />
-      <div className="cloud-method-note">
-        <strong>Importar un archivo no modifica el punto de venta</strong>
-        <p>
-          En Conexiones puedes ver cómo va la descarga de tus reportes. En
-          Reportes puedes comprobar si sus datos ya están listos para el
-          análisis. Estas conexiones no cambian tus ventas ni hacen cierres de
-          caja en Vendty.
-        </p>
-      </div>
     </>
   );
 }

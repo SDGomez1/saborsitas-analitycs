@@ -33,12 +33,7 @@ export default function ProductOverview({ data, onProduct }) {
     <Card className="cloud-card product-overview">
       <div className="cloud-section-title">
         <div>
-          <span className="cloud-eyebrow">CONCENTRACIÓN DE VENTAS</span>
-          <h2>¿Qué productos representan el 80 % de mis ingresos?</h2>
-          <p>
-            Ventas sin impuestos, con descuentos ya aplicados. Se usan todos los
-            productos de los filtros globales.
-          </p>
+          <h2>Productos que generan el 80 % de las ventas</h2>
         </div>
       </div>
       {available ? (
@@ -63,10 +58,6 @@ export default function ProductOverview({ data, onProduct }) {
                   )}
                 </b>
                 .
-              </p>
-              <p>
-                Ordenados de mayor a menor venta, incluyendo el producto que
-                alcanza o supera el 80 %.
               </p>
             </div>
             <div
@@ -94,9 +85,8 @@ export default function ProductOverview({ data, onProduct }) {
           </div>
           {negative && (
             <p className="cloud-card-note">
-              Hay productos con venta neta negativa. Se incluyen en el total;
-              por eso el porcentaje acumulado puede superar el 100 % antes de
-              incorporar esos ajustes.
+              Las ventas netas negativas pueden llevar el acumulado por encima
+              del 100 %.
             </p>
           )}
           <div className="cloud-section-title">
@@ -154,17 +144,14 @@ export default function ProductOverview({ data, onProduct }) {
             </TableBody>
           </Table>
           <p className="cloud-card-note">
-            A alcanza el 80 %; B continúa hasta el 95 % y C reúne el resto. La
-            concentración mide ventas, no utilidad. El acumulado conserva el
-            orden original por ventas, aunque ordenes la tabla por otra columna.
-            La búsqueda del detalle no cambia estos porcentajes.
+            A: hasta el 80 % de las ventas netas; B: hasta el 95 %; C: el resto.
+            El acumulado sigue el orden por ventas y los filtros del período.
           </p>
         </>
       ) : (
         <p className="restaurant-empty">
-          El análisis del 80 % necesita una venta total sin impuestos mayor que
-          cero. No hay una base positiva para calcular la participación con
-          estos filtros.
+          Se necesitan ventas netas totales mayores que cero para calcular la
+          participación.
         </p>
       )}
     </Card>

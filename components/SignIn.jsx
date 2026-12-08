@@ -3,13 +3,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
   ChartNoAxesCombined,
-  Files,
-  ShieldCheck,
-  History,
   ArrowRight,
   LockKeyhole,
   LoaderCircle,
@@ -58,36 +54,12 @@ export default function SignIn() {
         <div className="cloud-brand-mark" aria-hidden="true">
           <ChartNoAxesCombined className="size-7" />
         </div>
-        <span className="cloud-eyebrow">SABROSITAS / ANÁLISIS DE VENTAS</span>
-        <h1>
-          Los números de tu negocio.
-          <br />
-          Una vista clara.
-        </h1>
-        <p>
-          Reúne tus reportes, descubre qué se vende más y cuánto queda de cada
-          venta después del costo de los productos.
-        </p>
-        <div className="cloud-auth-points">
-          <Badge variant="secondary">
-            <Files aria-hidden="true" />
-            Reportes conectados
-          </Badge>
-          <Badge variant="secondary">
-            <History aria-hidden="true" />
-            Historial de reportes
-          </Badge>
-          <Badge variant="secondary">
-            <ShieldCheck aria-hidden="true" />
-            Acceso privado
-          </Badge>
-        </div>
+        <h1>Sabrositas</h1>
+        <p>Ventas e inventario de tu negocio.</p>
       </section>
       <Card className="cloud-card cloud-auth-form">
         <LockKeyhole className="size-6" aria-hidden="true" />
-        <span className="cloud-eyebrow">TU ESPACIO DE TRABAJO</span>
         <h2>Inicia sesión</h2>
-        <p>Usa el correo y la contraseña de tu cuenta de Sabrositas.</p>
         <form onSubmit={login}>
           <Label htmlFor="signin-email">
             Correo electrónico
@@ -148,8 +120,8 @@ export default function SignIn() {
           </Alert>
         )}
         <p className="cloud-fine">
-          Si necesitas una cuenta o recuperar el acceso, contacta al
-          administrador del negocio.
+          Para crear una cuenta o recuperar el acceso, contacta al
+          administrador.
         </p>
       </Card>
     </main>

@@ -92,8 +92,8 @@ export default function ProductInsights({ data, onProduct }) {
       </div>
       <p className="cloud-card-note">
         {discounts
-          ? "Hasta cinco productos ordenados por descuento informado. Los descuentos ya están aplicados en las ventas; no se restan de nuevo. Este valor no mide cuánto aumentaron las ventas por una promoción."
-          : "Hasta cinco productos ordenados por número de facturas. Un producto cuenta una vez por factura, aunque tenga varias unidades o líneas. Los porcentajes no se suman: una factura puede incluir varios productos."}
+          ? "Los descuentos ya están aplicados en las ventas. No miden el efecto de una promoción."
+          : "Cada producto cuenta una vez por factura. Los porcentajes no se suman."}
         {discounts &&
           insight.hasNegativeDiscount &&
           " Se excluyen del porcentaje los productos con descuento acumulado cero o negativo."}

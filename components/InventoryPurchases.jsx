@@ -82,9 +82,8 @@ function InventoryOrderList({ businessId }) {
       </section>
       {summary ? (
         <p className="text-sm text-muted-foreground">
-          Métricas del {formatDay(summary.from)} al {formatDay(summary.to)}:
-          últimos 90 días registrados, independientemente de los pedidos
-          cargados abajo.
+          Resumen de los últimos 90 días registrados: {formatDay(summary.from)}{" "}
+          – {formatDay(summary.to)}.
         </p>
       ) : (
         <p role="status">Calculando resumen de compras…</p>
@@ -97,26 +96,15 @@ function InventoryOrderList({ businessId }) {
         </p>
       )}
       <Card className="cloud-card p-6!">
-        <h2>Qué compraste en cada pedido</h2>
-        <p>
-          Productos y cantidades de los pedidos importados de Sabrositas.
-          Consulta costos, envío e impuestos en el detalle de cada pedido.
-        </p>
-        <p>
-          Los pedidos aparecen por orden de importación, del más reciente al más
-          antiguo. Las fechas corresponden a la confirmación del proveedor. Las
-          cantidades compradas no son el saldo actual después de ventas.
-        </p>
+        <h2>Pedidos recibidos</h2>
+        <p>Por orden de importación, del más reciente al más antiguo.</p>
       </Card>
       {status === "LoadingFirstPage" ? (
         <p role="status">Consultando compras de inventario…</p>
       ) : results.length === 0 ? (
         <Card className="cloud-card p-6!">
           <h2>Todavía no hay compras de inventario</h2>
-          <p>
-            Conecta Gmail o solicita una búsqueda en Conexiones. La primera
-            búsqueda incluye los últimos 30 días.
-          </p>
+          <p>Conecta Gmail o busca correos desde Conexiones.</p>
         </Card>
       ) : (
         results.map((purchase) => (
@@ -171,7 +159,7 @@ function InventoryOrderList({ businessId }) {
             )}
             <details className="mt-4">
               <summary className="cursor-pointer font-medium">
-                Ver costos y detalle del pedido
+                Ver detalle
               </summary>
               <div className="mt-4 space-y-4">
                 {purchase.error && (

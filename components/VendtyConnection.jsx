@@ -226,9 +226,8 @@ function Credentials({ email: initialEmail, busy, submit }) {
         />
       </Label>
       <p className="text-muted-foreground sm:col-span-2">
-        Usa el correo y la contraseña con los que entras a Vendty. Se guardan
-        protegidos y la contraseña no se vuelve a mostrar. Al guardar, las
-        actualizaciones automáticas quedan pausadas hasta que las actives.
+        Usa tus credenciales de Vendty. Al guardar, las actualizaciones quedan
+        pausadas hasta que las actives.
       </p>
       <Button className="justify-self-start" disabled={busy}>
         {busy
@@ -293,7 +292,7 @@ function Schedule({ connection, busy, submit }) {
       }}
     >
       <div className="grid gap-3 rounded-lg border p-4 sm:col-span-3">
-        <p className="font-medium">Configuración recomendada para empezar</p>
+        <p className="font-medium">Opciones rápidas</p>
         <div className="flex flex-wrap gap-2">
           <Button
             type="button"
@@ -313,11 +312,7 @@ function Schedule({ connection, busy, submit }) {
           </Button>
         </div>
         <p className="text-sm text-muted-foreground">
-          Elige la opción diaria para actualizar tus ventas cada mañana. Revisa
-          ayer y los dos días anteriores por si se agregaron ventas o
-          correcciones. La opción semanal revisa las últimas dos semanas por el
-          mismo motivo. Para empezar, elige una opción, selecciona «Activas» y
-          pulsa «Guardar programación».
+          Elige una opción, selecciona «Activas» y guarda la programación.
         </p>
       </div>
       <Label className="grid gap-2" htmlFor="vendty-enabled">
@@ -336,15 +331,13 @@ function Schedule({ connection, busy, submit }) {
           id="vendty-enabled-help"
           className="text-sm font-normal text-muted-foreground"
         >
-          Si las pausas, puedes seguir consultando tus datos y actualizar cuando
-          lo necesites.
+          Pausarlas permite seguir consultando y actualizando manualmente.
         </span>
       </Label>
       <Label className="grid gap-2" htmlFor="vendty-frequency">
-        Frecuencia: cuándo actualizar
+        Frecuencia
         <NativeSelect
           id="vendty-frequency"
-          aria-describedby="vendty-frequency-help"
           value={scheduleKind}
           disabled={busy}
           onChange={(event) => {
@@ -357,12 +350,6 @@ function Schedule({ connection, busy, submit }) {
           <option value="weekly">Una vez por semana</option>
           <option value="interval">Varias veces al día</option>
         </NativeSelect>
-        <span
-          id="vendty-frequency-help"
-          className="text-sm font-normal text-muted-foreground"
-        >
-          Elige cada cuánto se consultan los reportes de Vendty.
-        </span>
       </Label>
       <Label className="grid gap-2" htmlFor="vendty-time">
         {scheduleKind === "interval"
@@ -389,7 +376,7 @@ function Schedule({ connection, busy, submit }) {
         >
           {scheduleKind === "interval"
             ? "Hora de Colombia. Por ejemplo: a las 6:00, cada 6 horas, se consulta a las 00:00, 06:00, 12:00 y 18:00."
-            : "La consulta se solicita a esta hora de Colombia. El reporte puede tardar unos minutos en estar listo."}
+            : "El reporte puede tardar unos minutos en estar listo."}
         </span>
       </Label>
       {scheduleKind === "weekly" && (
@@ -427,7 +414,7 @@ function Schedule({ connection, busy, submit }) {
         </Label>
       )}
       <Label className="grid gap-2" htmlFor="vendty-days">
-        Revisión: cuántos días anteriores consultar
+        Días anteriores a revisar
         <Input
           id="vendty-days"
           aria-describedby="vendty-days-help"
@@ -448,8 +435,7 @@ function Schedule({ connection, busy, submit }) {
           id="vendty-days-help"
           className="text-sm font-normal text-muted-foreground"
         >
-          Se cuentan hacia atrás desde ayer. Con 3, se revisan ayer y los dos
-          días anteriores para encontrar ventas agregadas tarde o corregidas.
+          Se cuentan desde ayer hacia atrás.
           {scheduleKind === "weekly"
             ? " Elige entre 7 y 31 días."
             : " Elige entre 1 y 31 días."}
@@ -470,15 +456,13 @@ function Schedule({ connection, busy, submit }) {
           id="vendty-coverage-start-help"
           className="text-sm font-normal text-muted-foreground"
         >
-          Elige desde qué fecha necesitas tener reportes completos. Con las
-          actualizaciones activas, se buscarán los períodos que falten desde ese
-          día.
+          Se buscarán los reportes faltantes desde esta fecha.
         </span>
       </Label>
       <div className="grid gap-2 text-sm text-muted-foreground sm:col-span-3">
         {range && range.from <= range.to && (
           <p>
-            Fechas de la revisión habitual si se consultara hoy:{" "}
+            Revisión habitual al día de hoy:{" "}
             <strong className="text-foreground">
               {range.from} a {range.to}
             </strong>
@@ -486,20 +470,16 @@ function Schedule({ connection, busy, submit }) {
           </p>
         )}
         <p>
-          Recomendamos revisar {recommendedDays} días con esta frecuencia. Se
-          incluyen todos los almacenes y categorías. Las ventas de hoy no se
-          incluyen, aunque actualices varias veces al día.
+          Recomendado: {recommendedDays} días. Incluye todos los almacenes y
+          categorías; excluye hoy.
         </p>
         <p>
-          Si faltan reportes desde la fecha inicial, se buscan primero esos
-          períodos, hasta 31 días por reporte. Una misma factura no se suma dos
-          veces. Si una factura cambió, puede ser necesario aprobar la
-          corrección en Reportes.
+          Los reportes faltantes se buscan primero. Revisa las facturas con
+          cambios en Reportes para aprobar sus correcciones.
         </p>
         <p>
-          Las correcciones de fechas anteriores a los días de revisión no se
-          buscan automáticamente. Usa «Actualizar un período ahora» para revisar
-          esas fechas, por ejemplo, después de los ajustes contables del mes.
+          Para buscar correcciones más antiguas, usa «Actualizar un período
+          ahora».
         </p>
         {coverageStart &&
           connection.coverage?.start &&
@@ -569,9 +549,8 @@ function ManualRun({ busy, submitting, activeRun, message, error, submit }) {
         />
       </Label>
       <p className="text-muted-foreground sm:col-span-2">
-        Elige ambas fechas para revisar un período de hasta 31 días, sin incluir
-        hoy. Si las dejas vacías, se usan los días de revisión guardados. Puedes
-        actualizar aunque las actualizaciones automáticas estén pausadas.
+        Hasta 31 días, sin incluir hoy. Sin fechas: usa los días de revisión
+        guardados.
       </p>
       <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
         <Button
@@ -667,10 +646,8 @@ function Coverage({ coverage, busy, retry }) {
         </div>
       </dl>
       <p className="text-sm text-muted-foreground">
-        Una fecha se confirma cuando su reporte se ha comprobado y sus datos
-        están disponibles en el análisis, incluso si no hubo ventas. Descargar
-        el archivo no basta. Los días anteriores a la fecha inicial no se
-        comprueban aquí.
+        Fechas con reportes validados desde el inicio del historial, incluso sin
+        ventas.
       </p>
       {gaps.length > 0 && (
         <div className="grid gap-2 rounded-lg border p-4">
@@ -683,9 +660,8 @@ function Coverage({ coverage, busy, retry }) {
             ))}
           </ul>
           <p className="text-sm text-muted-foreground">
-            Con las actualizaciones automáticas activas, se buscan los reportes
-            que faltan. Si alguno requiere atención, resuélvelo primero para que
-            las actualizaciones puedan continuar.
+            La actualización automática busca los reportes faltantes. Resuelve
+            los pendientes para que pueda continuar.
           </p>
         </div>
       )}
@@ -804,11 +780,7 @@ export default function VendtyConnection({ businessId }) {
     <Card className="cloud-card">
       <div className="cloud-section-title">
         <div>
-          <span className="cloud-eyebrow">CONEXIÓN CON VENDTY</span>
-          <h2>Actualizar ventas desde Vendty</h2>
-          <p>
-            Trae tus facturas de Vendty para ver las ventas de tu negocio aquí.
-          </p>
+          <h2>Vendty</h2>
         </div>
         <Badge
           variant="secondary"
@@ -929,25 +901,20 @@ export default function VendtyConnection({ businessId }) {
               {connection?.workerMode === "fargate" ? (
                 <p>
                   {connection.cloudReady
-                    ? "Los reportes se descargan automáticamente en línea. No necesitas dejar este computador encendido."
-                    : "Falta preparar el servicio de descarga automática. Pide al administrador que complete la configuración. Las actualizaciones quedarán en espera hasta entonces."}
+                    ? "Descarga automática en línea. No necesitas dejar el computador encendido."
+                    : "Servicio de descarga pendiente de configurar. Contacta al administrador."}
                 </p>
               ) : connection ? (
                 <p>
-                  El computador o servidor que descarga los reportes debe estar
-                  encendido y tener el servicio de descarga abierto. Si las
-                  actualizaciones no comienzan, contacta al administrador.
+                  Mantén encendido el equipo y abierto el servicio de descarga.
+                  Si no comienza, contacta al administrador.
                 </p>
               ) : (
-                <p>
-                  Primero conecta tu cuenta de Vendty. Después podrás elegir
-                  cuándo actualizar las ventas y cuántos días revisar.
-                </p>
+                <p>Conecta Vendty para programar las actualizaciones.</p>
               )}
               <p>
-                Vendty puede enviar automáticamente por correo los reportes
-                solicitados. La automatización no modifica ventas ni realiza
-                cierres de caja.
+                Vendty puede enviar los reportes por correo. Esta conexión no
+                modifica ventas ni cierra caja.
               </p>
             </div>
           </AlertDescription>

@@ -62,11 +62,7 @@ export default function ProductHourlyAnalysis({ rows, onProduct }) {
     <Card className="summary-chart-card product-hourly">
       <div className="summary-chart-heading">
         <div>
-          <h2>¿Qué productos se venden por hora?</h2>
-          <p>
-            Explora el menú de cada hora, acumulado durante el período y con los
-            filtros seleccionados.
-          </p>
+          <h2>Productos por hora</h2>
         </div>
       </div>
       {rows === undefined ? (
@@ -109,14 +105,8 @@ export default function ProductHourlyAnalysis({ rows, onProduct }) {
             <>
               <p className="summary-chart-note">
                 {selected.hour}:00–{selected.hour}:59 ·{" "}
-                {formatNumber(products.length)} productos con registros. Mayor{" "}
-                {order === "net" ? "venta neta" : "cantidad vendida"}:{" "}
-                {products[0].name} ·{" "}
-                {order === "net"
-                  ? formatMoney(products[0].net)
-                  : `${formatQuantity(products[0].quantity)} unidades`}
-                . El gráfico muestra los primeros{" "}
-                {Math.min(10, products.length)}.
+                {formatNumber(products.length)} productos. Se muestran los
+                primeros {Math.min(10, products.length)}.
               </p>
               <ChartContainer
                 config={config}
@@ -235,10 +225,8 @@ export default function ProductHourlyAnalysis({ rows, onProduct }) {
             </p>
           )}
           <p className="summary-chart-note">
-            Se conserva la hora del reporte de Vendty. Las ventas netas no
-            incluyen impuestos y ya incluyen descuentos. Cada producto cuenta
-            una vez por factura; los conteos de distintos productos no se suman
-            como facturas únicas.
+            Horas de Vendty. Cada producto cuenta una vez por factura; los
+            conteos entre productos no se suman.
           </p>
         </>
       )}

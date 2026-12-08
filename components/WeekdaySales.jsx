@@ -56,8 +56,7 @@ export default function WeekdaySales({ data }) {
     <Card className="summary-chart-card">
       <div className="summary-chart-heading">
         <div>
-          <h3>Ventas por día de la semana</h3>
-          <p>Ventas netas acumuladas con las fechas y filtros seleccionados.</p>
+          <h3>Ventas netas por día de la semana</h3>
         </div>
       </div>
       {ranked.length ? (
@@ -140,9 +139,8 @@ export default function WeekdaySales({ data }) {
         </div>
       </details>
       <p className="summary-chart-note">
-        Cada barra suma las fechas disponibles de ese día; el período puede
-        contener más lunes que otros días. Las fechas sin reportes no cuentan
-        como ventas en cero.
+        Totales acumulados: puede haber más fechas de un día que de otro. Las
+        fechas sin reportes no cuentan como cero.
       </p>
     </Card>
   );

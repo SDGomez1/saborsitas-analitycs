@@ -121,10 +121,7 @@ export default function InventoryForecast({ businessId }) {
     <section className="space-y-4" aria-label="Predicción de compra de arepas">
       <Card className="cloud-card p-6!">
         <h2>Tu próxima compra</h2>
-        <p>
-          Calcula cuántas arepas pedir según tus ventas y el inventario
-          disponible.
-        </p>
+        <p>Arepas a pedir según ventas e inventario.</p>
         <form onSubmit={run} className="mt-4 flex flex-wrap items-end gap-3">
           <div>
             <Label htmlFor="forecast-days">¿Para cuántos días?</Label>
@@ -154,8 +151,7 @@ export default function InventoryForecast({ businessId }) {
           id="forecast-days-help"
           className="mt-3 text-sm text-muted-foreground"
         >
-          Incluye el tiempo de entrega. Si dejas el campo vacío, usamos los días
-          configurados.
+          Incluye los días de entrega. Vacío: usa los días configurados.
         </p>
         {loading && (
           <p role="status" className="mt-3">
@@ -199,22 +195,19 @@ export default function InventoryForecast({ businessId }) {
           </p>
           {outdated && (
             <p role="status" className="mt-3">
-              Hay nuevos datos de ventas. Pulsa «Actualizar compra» antes de
-              copiar el pedido.
+              Hay nuevos datos. Actualiza la compra antes de copiarla.
             </p>
           )}
           {result.assumedStockCount > 0 && (
             <p className="mt-3 rounded-md bg-muted p-3 text-sm">
               Usamos <strong>0 unidades al corte</strong> en{" "}
               {result.assumedStockCount} productos sin saldo calculado válido.
-              Las cantidades de compra son estimadas; no se modifica el
-              inventario registrado.
             </p>
           )}
           {result.blockedCount > 0 && (
             <p className="mt-3 text-sm">
-              {result.blockedCount} productos no tienen historial suficiente
-              para calcular su compra y no se incluyen en el total.
+              {result.blockedCount} productos excluidos por historial
+              insuficiente.
             </p>
           )}
           <p
@@ -227,10 +220,10 @@ export default function InventoryForecast({ businessId }) {
               : !purchaseRows.length
                 ? "No hay cantidades para copiar."
                 : copyStatus === "copied"
-                  ? "Pedido copiado. Ya puedes pegarlo en un mensaje."
+                  ? "Pedido copiado."
                   : copyStatus === "manual"
                     ? "Selecciona y copia el texto de abajo."
-                    : "Copia la lista para compartirla. No se envía ningún pedido automáticamente."}
+                    : "La lista es estimada; copiarla no envía un pedido."}
           </p>
           {!outdated && copyStatus === "manual" && (
             <div className="mt-3 space-y-2">
@@ -296,18 +289,14 @@ export default function InventoryForecast({ businessId }) {
             <div className="mt-3 space-y-3">
               <p>
                 Calculado el {date(result.calculatedAt)}. Historial completo:{" "}
-                {formatDay(result.from)} – {formatDay(result.to)}. Los filtros
-                de ventas y compras no cambian esta estimación.
+                {formatDay(result.from)} – {formatDay(result.to)}. Independiente
+                de los filtros.
               </p>
               <p>
                 Compra = ventas esperadas + reserva − saldo usado − entradas
-                previstas. Se redondea hacia arriba a unidades individuales,
-                nunca a cajas. El saldo usado es el conteo base más entradas,
-                menos ventas y consumo, más ajustes posteriores al conteo, hasta
-                la fecha de corte. Si no hay conteo base o el saldo es negativo,
-                se usa 0 para esta estimación. Los datos pendientes de
-                sincronización o revisión no reemplazan un saldo calculado por
-                cero.
+                previstas. Cantidades redondeadas a unidades, no cajas. El saldo
+                parte del conteo base e incluye los movimientos posteriores
+                hasta el corte. Sin conteo o con saldo negativo, se usa 0.
               </p>
               {result.warnings?.map((warning) => (
                 <p key={warning}>{warning}</p>
@@ -369,48 +358,16 @@ export default function InventoryForecast({ businessId }) {
                 </TableBody>
               </Table>
               <p>
-                Solo códigos AA o categorías AA/arepas; se excluyen bebidas,
-                postres y combos. Se incluyen ventas y consumo interno, sin
-                descontar devoluciones otra vez.
+                Solo AA/arepas. Incluye consumo interno; excluye bebidas,
+                postres y combos.
               </p>
               <p>
-                Se elige el menor error histórico entre promedio general,
-                promedio por día de semana y suavizado por día de semana (20 %
-                de peso reciente). Cada prueba usa únicamente datos anteriores.
-                La reserva usa el percentil 90 de los errores, con mínimo de
-                cero; no garantiza disponibilidad futura.
+                Se elige el método con menor error histórico y se añade una
+                reserva. La estimación no garantiza disponibilidad.
               </p>
               <p>
-                El día incompleto no entrena el modelo y los días parciales de
-                la cobertura se prorratean por horas. Las entradas confirmadas
-                se estiman para el día siguiente a las 15:00. Revisa entrega y
-                caducidad antes de comprar.
-              </p>
-              <p>
-                Puedes cambiar de sección y volver sin perder la lista.
-                «Actualizar compra» vuelve a calcularla con los datos
-                disponibles.
-              </p>
-              <p>
-                Fuentes:{" "}
-                <a
-                  className="underline"
-                  href="https://otexts.com/fpp3/toolbox.html"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  validación temporal
-                </a>{" "}
-                y{" "}
-                <a
-                  className="underline"
-                  href="https://otexts.com/fpp3/exponential-smoothing.html"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  suavizado exponencial
-                </a>
-                .
+                Entradas confirmadas: se estiman para el día siguiente a las
+                15:00. Revisa entrega y caducidad antes de comprar.
               </p>
             </div>
           </details>

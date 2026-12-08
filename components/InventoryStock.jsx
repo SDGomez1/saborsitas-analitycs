@@ -46,7 +46,7 @@ function StockMetrics({ data }) {
       counted.length
         ? number(counted.reduce((sum, row) => sum + row.available, 0))
         : "—",
-      `${counted.length} de ${products.length} productos con conteo. ${current ? "Según los movimientos importados." : "Datos pendientes de actualizar o revisar."}`,
+      `${counted.length} de ${products.length} productos con conteo.${current ? "" : " Datos pendientes de revisar."}`,
       Boxes,
     ],
     [
@@ -54,7 +54,7 @@ function StockMetrics({ data }) {
       verified.length
         ? number(verified.filter((row) => row.available === 0).length)
         : "—",
-      `Entre ${verified.length} productos con saldo verificado y actualizado.`,
+      `De ${verified.length} productos con saldo verificado.`,
       PackageX,
     ],
     [
@@ -62,7 +62,7 @@ function StockMetrics({ data }) {
       data.stock
         ? number(products.reduce((sum, row) => sum + row.incoming, 0))
         : "—",
-      "Compras con equivalencia cuya entrada es posterior al corte.",
+      "Entradas confirmadas después del corte.",
       PackagePlus,
     ],
     [
@@ -142,10 +142,7 @@ function StockTable({ data }) {
       aria-label="Inventario por producto"
     >
       <h3>Inventario actual en {data.settings.warehouse}</h3>
-      <p>
-        Conteo inicial + recibido − vendido / consumido + ajustes = saldo
-        estimado al {date(data.through)}.
-      </p>
+      <p>Saldo estimado al {date(data.through)}.</p>
       {(data.stale || data.hasReview) && (
         <p role="status" className="mt-2 text-sm">
           Saldo provisional: hay datos pendientes de actualizar o revisar.
@@ -156,10 +153,10 @@ function StockTable({ data }) {
           Cómo se calcula la reposición
         </summary>
         <p>
-          Entradas y salidas desde el último conteo. Reposición: demanda diaria
-          de los últimos 28 días hasta el corte, con cobertura verificada ×{" "}
-          {data.settings.targetDays} días, menos saldo y entradas pendientes.
-          Las unidades sugeridas son unidades Vendty, no cajas.
+          Saldo = conteo base + entradas − ventas y consumo + ajustes
+          posteriores. La reposición usa la demanda de los últimos 28 días para
+          cubrir {data.settings.targetDays} días, menos saldo y entradas
+          pendientes. Cantidades en unidades, no cajas.
         </p>
       </details>
       {!!data.stock.unmapped.length && (
@@ -233,8 +230,7 @@ function StockTable({ data }) {
       </div>
       <div className="my-3 flex flex-wrap items-center justify-between gap-2">
         <p role="status" className="text-sm">
-          {rows.length} de {data.stock.products.length} productos. Las tarjetas
-          resumen no cambian con los filtros.
+          {rows.length} de {data.stock.products.length} productos.
         </p>
         {(search ||
           filter !== "all" ||
@@ -420,9 +416,8 @@ function StockTable({ data }) {
       </div>
       {!rows.length && <p>No hay productos que coincidan con los filtros.</p>}
       <p className="mt-3 text-sm">
-        Costos de producto sin repartir envío ni impuestos. Las cajas con varios
-        productos no reciben un costo unitario arbitrario. Una sugerencia vacía
-        requiere cobertura de ventas, conteo, equivalencias y datos recientes.
+        Costos sin envío ni impuestos. «—» indica datos insuficientes para
+        calcular.
       </p>
     </Card>
   );
@@ -453,8 +448,8 @@ export default function InventoryStock({ businessId }) {
             <Card className="cloud-card p-6!" role="status">
               <h3>Existencias pendientes de calcular</h3>
               <p>
-                Aplica el conteo base y sincroniza Gmail y ventas. El saldo
-                aparecerá cuando ambas fuentes tengan una fecha de corte.
+                Aplica el conteo base y sincroniza Gmail y ventas para calcular
+                el saldo.
               </p>
             </Card>
           )}

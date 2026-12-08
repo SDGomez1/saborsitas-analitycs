@@ -13,7 +13,6 @@ import {
   Clock3,
   CircleAlert,
   Utensils,
-  Info,
   Boxes,
   ShoppingBasket,
 } from "lucide-react";
@@ -29,7 +28,7 @@ import {
 export function RestaurantLoading() {
   return (
     <section className="restaurant-loading" aria-label="Cargando el análisis">
-      <p>Estamos preparando las ventas y las oportunidades del período…</p>
+      <p>Cargando análisis…</p>
       <div className="cloud-metrics" aria-hidden="true">
         {[0, 1, 2, 3].map((key) => (
           <Card className="cloud-metric" key={key}>
@@ -60,7 +59,7 @@ export function RestaurantMetrics({ data, view = "summary" }) {
     [
       "Facturas registradas",
       number(insight.count),
-      "Una factura cuenta una vez; no equivale a una persona.",
+      "No equivale a clientes únicos.",
       ReceiptText,
     ],
     [
@@ -72,7 +71,7 @@ export function RestaurantMetrics({ data, view = "summary" }) {
     [
       "Después del costo de productos",
       money(data.totals.profit),
-      "Aún faltan nómina, arriendo y comisiones. No es la ganancia final.",
+      "Antes de gastos operativos y comisiones.",
       ChartNoAxesCombined,
     ],
   ];
@@ -82,25 +81,25 @@ export function RestaurantMetrics({ data, view = "summary" }) {
       [
         "Productos con registros",
         number(insight.products.length),
-        "Productos distintos que aparecen en las ventas seleccionadas.",
+        "En el período seleccionado.",
         Boxes,
       ],
       [
         "Unidades informadas",
         quantity(data.totals.quantity),
-        "Cantidad del reporte; no se descuentan devoluciones otra vez.",
+        "Según el reporte de Vendty.",
         ShoppingBag,
       ],
       [
         "Productos por debajo del costo",
         number(insight.lossProducts.length),
-        "Su venta acumulada sin impuestos no cubre el costo informado.",
+        "Ventas netas inferiores al costo.",
         CircleAlert,
       ],
       [
         "Costos por revisar",
         number(insight.costReviewProducts.length),
-        "Productos con costo total cero o negativo en esta selección.",
+        "Costo total cero o negativo.",
         Wallet,
       ],
     ];
@@ -112,19 +111,19 @@ export function RestaurantMetrics({ data, view = "summary" }) {
       [
         "Parejas encontradas",
         number(insight.pairs.length),
-        "Combinaciones distintas de dos productos en una misma factura.",
+        "Dos productos en una misma factura.",
         ShoppingBasket,
       ],
       [
         "Productos en parejas",
         number(pairedProducts.size),
-        "Cada producto se cuenta una vez, aunque aparezca en varias parejas.",
+        "Productos únicos.",
         Boxes,
       ],
       [
         "Mayor frecuencia de una pareja",
         leadingPair ? number(leadingPair.count) : "Sin datos",
-        "Facturas que contienen la pareja más frecuente; puede haber empates.",
+        "Facturas con la pareja más frecuente.",
         ReceiptText,
       ],
       [
@@ -132,7 +131,7 @@ export function RestaurantMetrics({ data, view = "summary" }) {
         leadingPair && insight.count > 0
           ? percent(leadingPair.count / insight.count)
           : "Sin datos",
-        "Porcentaje de todas las facturas seleccionadas, no de las unidades.",
+        "% de las facturas seleccionadas.",
         ChartNoAxesCombined,
       ],
     ];
@@ -142,25 +141,25 @@ export function RestaurantMetrics({ data, view = "summary" }) {
       [
         "Facturas seleccionadas",
         number(insight.count),
-        "Total del período y los filtros, incluidas las demás páginas.",
+        "Incluye todas las páginas.",
         ReceiptText,
       ],
       [
         "Valor facturado con impuestos",
         money(data.totals.gross),
-        "Suma de las facturas seleccionadas. No incluye propinas.",
+        "Sin propinas.",
         Wallet,
       ],
       [
         "Valor central de las facturas",
         money(insight.count > 0 ? data.median : null),
-        "Mediana con impuestos: el punto medio al ordenar sus valores.",
+        "Mediana con impuestos.",
         ShoppingBag,
       ],
       [
         "Facturas por debajo del costo",
         number(data.lossCount),
-        "Su venta sin impuestos no cubre el costo informado de sus productos.",
+        "Ventas netas inferiores al costo.",
         CircleAlert,
       ],
     ];
@@ -272,17 +271,15 @@ export function ProductInsights({ data, onProduct }) {
         ) : (
           <p className="restaurant-empty">
             {mode === "review"
-              ? "No hay productos con aporte total negativo en esta selección. Una venta individual sí podría estar por debajo de su costo."
+              ? "No hay productos con aporte total negativo."
               : "No hay productos con aporte positivo en esta selección."}
           </p>
         )}
       </div>
       <p className="cloud-card-note">
         {mode === "review"
-          ? "Revisa precios, descuentos y consumo de empleados antes de hacer cambios. Se muestran hasta cinco productos con mayor diferencia negativa."
-          : "Hasta cinco productos ordenados por su aporte total. Un costo de cero requiere revisión antes de decidir una promoción."}{" "}
-        Las unidades son las informadas en el reporte; no se descuentan
-        devoluciones otra vez.
+          ? "Revisa precios, descuentos y consumo de empleados antes de hacer cambios."
+          : "Verifica los costos en cero antes de decidir una promoción."}
       </p>
     </Card>
   );
@@ -324,15 +321,13 @@ export function BasketInsight({ data, onExplore }) {
             incluyen {pair.complement.name} ({percent(pair.attachment)}).
           </p>
           <p>
-            En las otras {number(pair.withoutComplement)} no aparece ese
-            acompañante. Puedes probar ofrecerlo y observar qué cambia, sin dar
-            por hecho ventas adicionales.
+            {number(pair.withoutComplement)} facturas no incluyen ese
+            acompañante.
           </p>
         </div>
       </div>
       <p className="cloud-card-note">
-        Son productos que aparecen juntos, no un combo confirmado. La factura
-        puede incluir devoluciones y otros productos.
+        Compras conjuntas; no confirman un combo ni ventas adicionales.
       </p>
     </Card>
   );
@@ -376,16 +371,13 @@ export default function RestaurantOverview({
       </div>
       <p className="restaurant-coverage-note">
         {insight.unobservedDays > 0
-          ? `${insight.unobservedDays} fechas sin registros con estos filtros. No equivalen a días cerrados ni a ventas en cero.`
-          : "Las fechas con registros no confirman que todos los reportes del período estén completos."}
+          ? `${insight.unobservedDays} fechas sin registros; no equivalen a ventas en cero.`
+          : "La cobertura depende de los reportes disponibles."}
       </p>
       {!insight.count ? (
         <Card className="cloud-card restaurant-empty" role="status">
           <h2>No hay ventas registradas para esta selección</h2>
-          <p>
-            Prueba otras fechas o quita los filtros. La ausencia de registros no
-            confirma que el negocio estuviera cerrado.
-          </p>
+          <p>Prueba otras fechas o quita los filtros.</p>
           <Button variant="outline" onClick={() => onExplore({ reset: true })}>
             Restablecer fechas y filtros
           </Button>
@@ -546,8 +538,8 @@ export default function RestaurantOverview({
                     <strong>{money(data.totals.discount)}</strong>
                     <p>
                       {number(data.discountedCount)} facturas con descuento (
-                      {percent(insight.discountFrequency)}). Ya están
-                      descontados de las ventas; no se restan de nuevo.
+                      {percent(insight.discountFrequency)}). Incluidos en las
+                      ventas netas.
                     </p>
                     <span className="restaurant-hint">
                       Revisa su efecto junto al costo de los productos.
@@ -567,27 +559,6 @@ export default function RestaurantOverview({
             data={data}
             onExplore={() => onExplore({ view: "baskets" })}
           />
-          <details className="restaurant-details restaurant-limits">
-            <summary>
-              <Info aria-hidden="true" />
-              Lo que este reporte todavía no cuenta
-            </summary>
-            <div className="restaurant-limits-body">
-              <div>
-                <h3>Vender más no siempre es ganar más</h3>
-                <p>
-                  Para conocer la ganancia final faltan los gastos del negocio y
-                  las comisiones de domicilios y pagos.
-                </p>
-                <h3>También falta conocer la operación</h3>
-                <p>
-                  Este reporte no indica desperdicio de comida, horas del equipo
-                  ni tiempo de preparación. No calculamos esos resultados con
-                  datos de ventas.
-                </p>
-              </div>
-            </div>
-          </details>
           <details className="restaurant-details">
             <summary>Ver impuestos, pagos y otros detalles del período</summary>
             <div className="restaurant-detail-grid">
@@ -637,10 +608,8 @@ export default function RestaurantOverview({
               </div>
             ))}
             <p>
-              Los pagos mixtos conservan su combinación. RAPPI es una etiqueta
-              del reporte: su venta no indica el dinero recibido después de
-              comisiones. Propinas no incluidas; no se restan devoluciones otra
-              vez.
+              Pagos mixtos sin distribuir por medio. RAPPI no descuenta
+              comisiones. Propinas no incluidas.
             </p>
           </details>
         </>
