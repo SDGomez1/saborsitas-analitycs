@@ -3,8 +3,8 @@ import { createAuthBackend, sessionIdentity } from "./auth-helpers";
 import { api, internal } from "../convex/_generated/api";
 import { buildFacts } from "../lib/analytics.mjs";
 
-import {readObject} from '../convex/aws';
-vi.mock('../convex/aws',async(importOriginal)=>({...await importOriginal<typeof import('../convex/aws')>(),readObject:vi.fn()}));
+import {readSnapshot} from '../convex/aws';
+vi.mock('../convex/aws',async(importOriginal)=>({...await importOriginal<typeof import('../convex/aws')>(),readSnapshot:vi.fn()}));
 
 const email = "summary@example.test",
   password = "A protected test password 483!";
@@ -146,7 +146,7 @@ async function setup() {
   });
   const snapshot = {version:1,invoices,facts:buildFacts(invoices)};
   await t.run(ctx=>ctx.db.patch(businessId,{snapshotKey:'snapshots/'+businessId+'/report.json',snapshotVersion:'version-1',from:'2026-12-01',to:'2026-12-02'}));
-  vi.mocked(readObject).mockResolvedValue(Buffer.from(JSON.stringify(snapshot)));
+  vi.mocked(readSnapshot).mockResolvedValue(Buffer.from(JSON.stringify(snapshot)));
   return { t, owner, businessId, snapshot };
 }
 
@@ -165,8 +165,8 @@ test('historical reports match reactive reports with filters and unfiltered cove
     expect(report.current.baskets[0].aToB).toBe(1);
     expect(report.current.baskets[0].count).toBe(report.current.invoiceCount);
   }
-  expect(readObject).toHaveBeenCalledTimes(3);
-  expect(readObject).toHaveBeenCalledWith(`snapshots/${businessId}/report.json`,'version-1',100*1024*1024);
+  expect(readSnapshot).toHaveBeenCalledTimes(3);
+  expect(readSnapshot).toHaveBeenCalledWith(`snapshots/${businessId}/report.json`,'version-1',100*1024*1024);
 });
 
 test('multi-year reports include leap days and omit unrequested comparison',async()=>{
@@ -203,7 +203,7 @@ test('historical reads reject unauthenticated and other-owner access before S3',
     await ctx.db.patch(businessId,{ownerId:other});
   });
   await expect(owner.action(api.historicalAnalytics.calculate,args)).rejects.toThrow('Negocio no autorizado');
-  expect(readObject).not.toHaveBeenCalled();
+  expect(readSnapshot).not.toHaveBeenCalled();
 });
 
 test('historical reads validate dates, business archive prefix, version and snapshot format',async()=>{
@@ -214,17 +214,17 @@ test('historical reads validate dates, business archive prefix, version and snap
   }
   await t.run(ctx=>ctx.db.patch(businessId,{snapshotKey:'snapshots/another-business/report.json'}));
   await expect(owner.action(api.historicalAnalytics.calculate,args)).rejects.toThrow('no está disponible');
-  expect(readObject).not.toHaveBeenCalled();
+  expect(readSnapshot).not.toHaveBeenCalled();
   await t.run(ctx=>ctx.db.patch(businessId,{snapshotKey:`snapshots/${businessId}/report.json`,snapshotVersion:undefined}));
   await expect(owner.action(api.historicalAnalytics.calculate,args)).rejects.toThrow('no está disponible');
   await t.run(ctx=>ctx.db.patch(businessId,{snapshotVersion:'version-1'}));
-  vi.mocked(readObject).mockResolvedValueOnce(Buffer.from(JSON.stringify({version:2,invoices:[],facts:[]})));
+  vi.mocked(readSnapshot).mockResolvedValueOnce(Buffer.from(JSON.stringify({version:2,invoices:[],facts:[]})));
   await expect(owner.action(api.historicalAnalytics.calculate,args)).rejects.toThrow('no es compatible');
 });
 
 test('publication during a read cannot mix revisions or coverage',async()=>{
   const {t,owner,businessId,snapshot}=await setup();
-  vi.mocked(readObject).mockImplementationOnce(async()=>{
+  vi.mocked(readSnapshot).mockImplementationOnce(async()=>{
     await t.run(async ctx=>{
       await ctx.db.patch(businessId,{revision:2,snapshotVersion:'version-2'});
       const ledger=await ctx.db.query('vendtyCoverage').first();
@@ -241,7 +241,7 @@ test('publication during a read cannot mix revisions or coverage',async()=>{
 test('history above the reactive invoice cap computes without reading invoice tables',async()=>{
   const {owner,businessId,snapshot}=await setup();
   const invoices=Array.from({length:10001},(_,i)=>({...snapshot.invoices[0],key:String(i)}));
-  vi.mocked(readObject).mockResolvedValueOnce(Buffer.from(JSON.stringify({version:1,invoices,facts:buildFacts(invoices)})));
+  vi.mocked(readSnapshot).mockResolvedValueOnce(Buffer.from(JSON.stringify({version:1,invoices,facts:buildFacts(invoices)})));
   const result=await owner.action(api.historicalAnalytics.calculate,{businessId,from:'2026-01-01',to:'2026-12-31'});
   expect(result.current.invoiceCount).toBe(10001);
   expect(result.current.totals.quantity).toBe(5000.5);
@@ -250,7 +250,7 @@ test('history above the reactive invoice cap computes without reading invoice ta
 
 test('removed access during calculation prevents returning the historical result',async()=>{
   const {owner,businessId,snapshot}=await setup();
-  vi.mocked(readObject).mockImplementationOnce(async()=>{
+  vi.mocked(readSnapshot).mockImplementationOnce(async()=>{
     vi.stubEnv('AUTH_ALLOWED_EMAILS','');
     return Buffer.from(JSON.stringify(snapshot));
   });
@@ -269,6 +269,6 @@ test('oversized historical responses fail explicitly rather than silently trunca
   const {owner,businessId,snapshot}=await setup();
   const product=snapshot.facts.find(row=>row.kind==='product')!;
   const products=Array.from({length:7000},(_,i)=>({...product,key:String(i),label:'x'.repeat(1000)}));
-  vi.mocked(readObject).mockResolvedValueOnce(Buffer.from(JSON.stringify({...snapshot,facts:[...snapshot.facts.filter(row=>row.kind!=='product'),...products]})));
+  vi.mocked(readSnapshot).mockResolvedValueOnce(Buffer.from(JSON.stringify({...snapshot,facts:[...snapshot.facts.filter(row=>row.kind!=='product'),...products]})));
   await expect(owner.action(api.historicalAnalytics.calculate,{businessId,from:'2026-01-01',to:'2026-12-31'})).rejects.toThrow('resultado histórico es demasiado grande');
 });

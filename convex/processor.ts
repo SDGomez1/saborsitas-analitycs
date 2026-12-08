@@ -7,7 +7,7 @@ import {internalAction} from './_generated/server';
 import {internal} from './_generated/api';
 import {parseWorkbook,fingerprintInvoice} from '../lib/pipeline.mjs';
 import {buildFacts} from '../lib/analytics.mjs';
-import {readObject,putObject,objectPrefix} from './aws';
+import {readObject,putObject,copySnapshotForDelivery,objectPrefix} from './aws';
 
 export const prepare=internalAction({args:{importId:v.id('imports')},handler:async(ctx,{importId}):Promise<void>=>{
   const {record,business}=await ctx.runMutation(internal.imports.begin,{importId});
@@ -38,6 +38,7 @@ export const prepare=internalAction({args:{importId:v.id('imports')},handler:asy
   if(payload.length>100*1024*1024)throw new Error('VALIDATION: El historial supera el tamaño admitido para esta versión');
   const snapshotKey=`${objectPrefix('snapshots')}${record.businessId}/${importId}.json`;
   const saved=await putObject(snapshotKey,payload,'application/json');
+  try{await copySnapshotForDelivery(snapshotKey,saved.versionId!);}catch{console.warn('No se pudo preparar la copia CloudFront; la revisión original sigue disponible en S3.');}
   await ctx.runMutation(internal.imports.prepared,{importId,snapshotKey,snapshotVersion:saved.versionId,sha256:createHash('sha256').update(bytes).digest('hex'),from:all[0]?.day??record.reportFrom!,to:all[all.length-1]?.day??record.reportTo!,invoiceCount:parsed.invoices.length,lineCount:parsed.invoices.reduce((n,i)=>n+i.lines.length,0),expectedInvoices:all.length,expectedFacts:facts.length,...(reusedGeneration?{reusedGeneration}:{}),sourceIds,footer:parsed.footer});
 }});
 export const stage=internalAction({args:{importId:v.id('imports')},handler:async(ctx,{importId}):Promise<void>=>{

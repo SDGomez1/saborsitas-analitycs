@@ -3,11 +3,10 @@
 import {randomUUID,createHash} from "node:crypto";
 import {CopyObjectCommand,HeadObjectCommand} from "@aws-sdk/client-s3";
 import {createPresignedPost} from "@aws-sdk/s3-presigned-post";
-import {getSignedUrl} from "@aws-sdk/cloudfront-signer";
 import {v} from "convex/values";
 import {action} from "./_generated/server";
 import {internal} from "./_generated/api";
-import {bucket,getS3,objectPrefix,assertObjectKey,MAX_FILE_BYTES,XLSX_TYPE} from "./aws";
+import {bucket,getS3,objectPrefix,assertObjectKey,signedObjectUrl,MAX_FILE_BYTES,XLSX_TYPE} from "./aws";
 
 export const createUpload=action({
   args:{businessId:v.id("businesses"),filename:v.string(),size:v.number()},
@@ -46,9 +45,6 @@ export const download=action({
     const record=await ctx.runQuery(internal.imports.authorize,{importId});
     assertObjectKey(record.objectKey);
     if(!record.objectKey.startsWith(`${objectPrefix('raw')}${record.businessId}/${importId}/`)||!record.versionId) throw new Error("El archivo todavía no está archivado.");
-    const domain=process.env.CLOUDFRONT_DOMAIN,keyPairId=process.env.CLOUDFRONT_KEY_PAIR_ID,privateKey=process.env.CLOUDFRONT_PRIVATE_KEY;
-    if(!domain||!keyPairId||!privateKey) throw new Error("Configura CloudFront para descargar los archivos privados.");
-    if(!/^[a-zA-Z0-9.-]+$/.test(domain)) throw new Error("Dominio CloudFront inválido.");
-    return getSignedUrl({url:`https://${domain}/${record.objectKey.split("/").map(encodeURIComponent).join("/")}`,keyPairId,privateKey:privateKey.replace(/\\n/g,"\n"),dateLessThan:new Date(Date.now()+5*60*1000).toISOString()});
+    return signedObjectUrl(record.objectKey);
   }
 });

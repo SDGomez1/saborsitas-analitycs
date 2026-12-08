@@ -2,11 +2,12 @@ import {readFile} from 'node:fs/promises';
 import {afterEach,beforeEach,expect,test,vi} from 'vitest';
 import {createAuthBackend,sessionIdentity} from './auth-helpers';
 import {api,internal} from '../convex/_generated/api';
+import {copySnapshotForDelivery} from '../convex/aws';
 
 const storage=vi.hoisted(()=>new Map<string,Uint8Array>());
 const start=vi.hoisted(()=>vi.fn(async()=> 'workflow-test'));
 vi.mock('../convex/workflows',()=>({workflow:{start}}));
-vi.mock('../convex/aws',async(importOriginal)=>({...await importOriginal<typeof import('../convex/aws')>(),readObject:async(key:string)=>{
+vi.mock('../convex/aws',async(importOriginal)=>({...await importOriginal<typeof import('../convex/aws')>(),copySnapshotForDelivery:vi.fn(async()=>{}),readObject:async(key:string)=>{
   const data=storage.get(key);if(!data)throw Error('Missing object');return Buffer.from(data);
 },putObject:async(key:string,data:Uint8Array)=>{storage.set(key,Buffer.from(data));return {versionId:'test-version'};}}));
 const email='owner@example.test',password='A protected test password 483!';
@@ -41,6 +42,7 @@ test('queues simultaneous reports per business and duplicate exports do not dupl
   expect(start).toHaveBeenCalledTimes(1);
   await expect(t.action(internal.processor.prepare,{importId:second})).rejects.toThrow('turno');
   await t.action(internal.processor.prepare,{importId:first});
+  expect(copySnapshotForDelivery).toHaveBeenCalledWith(`dev/snapshots/${businessId}/${first}.json`,'test-version');
   expect((await t.query(internal.imports.get,{importId:first}))?.snapshotKey).toBe(`dev/snapshots/${businessId}/${first}.json`);
   await expect(t.mutation(internal.imports.publish,{importId:first})).rejects.toThrow('incompleta');
   await t.action(internal.processor.stage,{importId:first});
@@ -82,6 +84,20 @@ test('business data and invoice detail cannot be accessed by another signed-in o
   await expect(t.query(api.imports.list,{businessId})).rejects.toThrow('no autorizado');
   await expect(t.query(api.analytics.reportContext,{businessId})).rejects.toThrow();
   await expect(other.query(api.analytics.reportContext,{businessId})).rejects.toThrow();
+});
+
+test('a delivery-copy failure does not block publishing the canonical report',async()=>{
+  const {t,user,businessId}=await setup();
+  const bytes=await readFile(new URL('../data/transacciones-source.xlsx',import.meta.url));
+  storage.set('copy-failure',bytes);
+  const importId=await t.mutation(internal.imports.reserve,{businessId,filename:'report.xlsx',size:bytes.length,objectKey:'copy-failure',source:'upload'});
+  await t.mutation(internal.imports.received,{importId,objectKey:'copy-failure'});
+  await t.mutation(internal.imports.dispatch,{businessId});
+  vi.mocked(copySnapshotForDelivery).mockRejectedValueOnce(new Error('S3 copy unavailable'));
+  await t.action(internal.processor.prepare,{importId});
+  await t.action(internal.processor.stage,{importId});
+  await t.mutation(internal.imports.publish,{importId});
+  expect((await user.query(api.analytics.dashboard,{businessId,from:'2026-11-01',to:'2026-11-30'})).invoiceCount).toBe(497);
 });
 
 test('repeated exact imports retain details and inventory, while changed source rows stage a new generation',async()=>{
