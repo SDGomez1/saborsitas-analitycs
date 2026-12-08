@@ -11,6 +11,7 @@ import { NativeSelect } from "./ui/native-select";
 import { Boxes, PackagePlus, CircleAlert, PackageX } from "lucide-react";
 import ProductSortHeader from "./ProductSortHeader";
 import { sortProductRows } from "../lib/product-sort.mjs";
+import { formatProductName } from "../lib/analytics-display.mjs";
 
 const number = (value) =>
   value == null
@@ -378,7 +379,7 @@ function OpeningInventory({ businessId, perform, busy }) {
               <ul className="mt-2 grid gap-1 sm:grid-cols-2">
                 {matched.map((row) => (
                   <li key={row.product.code}>
-                    {row.product.name} ({row.product.code}):{" "}
+                    {formatProductName(row.product.name)} ({row.product.code}):{" "}
                     {number(row.quantity)}
                   </li>
                 ))}
@@ -477,6 +478,7 @@ function StockTable({ data }) {
       .trim();
   const rows = sortProductRows(
     data.stock.products
+      .map((row) => ({ ...row, name: formatProductName(row.name) }))
       .filter((row) => {
         if (!normalize(`${row.name} ${row.code}`).includes(normalize(search)))
           return false;
@@ -793,7 +795,16 @@ export default function InventoryStock({ businessId }) {
     const timer = setInterval(() => setRefresh((value) => value + 1), 60000);
     return () => clearInterval(timer);
   }, []);
-  const data = useQuery(api.inventory.dashboard, { businessId, refresh });
+  const result = useQuery(api.inventory.dashboard, { businessId, refresh });
+  const [lastResult, setLastResult] = useState({ businessId, data: undefined });
+  if (
+    result !== undefined &&
+    (lastResult.businessId !== businessId || lastResult.data !== result)
+  )
+    setLastResult({ businessId, data: result });
+  const data =
+    result ??
+    (lastResult.businessId === businessId ? lastResult.data : undefined);
   const sync = useMutation(api.inventory.sync);
   const [busy, setBusy] = useState(false),
     [notice, setNotice] = useState(""),
@@ -872,7 +883,7 @@ export default function InventoryStock({ businessId }) {
       <datalist id="stock-catalog">
         {data.catalog.map((row) => (
           <option key={row.code} value={row.code}>
-            {row.name}
+            {formatProductName(row.name)}
           </option>
         ))}
       </datalist>
