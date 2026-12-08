@@ -423,7 +423,7 @@ export default function InventoryDashboard({ businessId }) {
         {result?.hasReview && (
           <p className="mt-3" role="status">
             Hay correos pendientes de revisión. Se excluyen de las métricas;
-            consúltalos en Pedidos individuales.
+            consúltalos en Compras por pedido.
           </p>
         )}
       </Card>

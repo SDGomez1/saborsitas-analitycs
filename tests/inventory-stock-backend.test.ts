@@ -38,6 +38,101 @@ async function setup() {
   return { t, owner, businessId };
 }
 
+test("Friday closing inventory is owned, report-matched, idempotent and subtracts only subsequent movements", async () => {
+  vi.setSystemTime(new Date("2026-12-08T21:15:00Z"));
+  const { t, owner, businessId } = await setup();
+  await t.run(async (ctx) => {
+    const generation = await ctx.db.insert("imports", {
+      businessId,
+      filename: "sales.xlsx",
+      size: 1,
+      objectKey: "key",
+      source: "upload",
+      status: "published",
+      createdAt: Date.now(),
+    });
+    await ctx.db.patch(businessId, { activeImportId: generation });
+    const settings = await ctx.db.query("inventorySettings").first();
+    await ctx.db.patch(settings!._id, {
+      salesThrough: localTime("2026-12-08", "15"),
+    });
+    await ctx.db.insert("gmailConnections", {
+      businessId,
+      email: "mail@example.test",
+      status: "connected",
+      query: "q",
+      encryptedTokens: "x",
+      lastSyncAt: localTime("2026-12-08", "15"),
+    });
+    for (const [index, [day, quantity, warehouse, key, label]] of [
+      ["2026-12-04", 9, "Local", "A", "La Diva"],
+      ["2026-12-05", 1, "Local", "A", "La Diva"],
+      ["2026-12-06", 1, "Other", "T", "La Tóxica"],
+    ].entries()) {
+      await ctx.db.insert("facts", {
+        businessId,
+        generation,
+        ordinal: index,
+        day: String(day),
+        kind: "product",
+        data: {
+          kind: "product",
+          key,
+          label,
+          warehouse,
+          day,
+          hour: "12",
+          quantity,
+          returned: 0,
+          cost: "0",
+        },
+      });
+    }
+  });
+  await expect(
+    t.mutation(api.inventory.applyOpeningInventory, { businessId }),
+  ).rejects.toThrow();
+  await expect(
+    t.query(api.inventory.openingPreview, { businessId }),
+  ).rejects.toThrow();
+  const preview = await owner.query(api.inventory.openingPreview, {
+    businessId,
+  });
+  expect(preview.filter((row: any) => row.product)).toHaveLength(1);
+  expect(
+    await owner.mutation(api.inventory.applyOpeningInventory, { businessId }),
+  ).toBe(1);
+  expect(
+    await owner.mutation(api.inventory.applyOpeningInventory, { businessId }),
+  ).toBe(0);
+  const data = await owner.query(api.inventory.dashboard, {
+    businessId,
+    refresh: 0,
+  });
+  expect(
+    data.stock?.products.find((row: any) => row.code === "A"),
+  ).toMatchObject({
+    available: 1,
+    sold: 1,
+    count: { quantity: 2, at: localTime("2026-12-05") },
+  });
+  await owner.mutation(api.inventory.recordEvent, {
+    businessId,
+    code: "A",
+    kind: "count",
+    quantity: 7,
+    day: "2026-12-07",
+    reason: "Nuevo conteo",
+    requestId: "newer-count-00001",
+  });
+  await owner.mutation(api.inventory.applyOpeningInventory, { businessId });
+  expect(
+    (
+      await owner.query(api.inventory.dashboard, { businessId, refresh: 1 })
+    ).stock?.products.find((row: any) => row.code === "A")?.available,
+  ).toBe(7);
+});
+
 test("inventory writes require ownership and reject duplicate counts, invalid values and stale mappings", async () => {
   const { t, owner, businessId } = await setup();
   const event = {

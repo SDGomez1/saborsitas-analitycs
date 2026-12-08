@@ -5,6 +5,10 @@ import { requireBusiness } from "./access";
 import { queueInventorySync } from "./vendty";
 import { buildStock, localTime, variantKey } from "../lib/inventory-stock.mjs";
 import { businessDay } from "../lib/vendty-schedule.mjs";
+import {
+  matchOpeningInventory,
+  openingDay,
+} from "../lib/inventory-opening.mjs";
 
 async function settingsFor(ctx: any, businessId: any) {
   return ctx.db
@@ -240,6 +244,106 @@ export const sync = mutation({
     const settings = await settingsFor(ctx, businessId);
     if (!settings) throw new ConvexError("Configura el inventario primero.");
     return requestSync(ctx, settings);
+  },
+});
+
+async function openingMatches(ctx: any, business: any, warehouse: string) {
+  if (!business.activeImportId) return matchOpeningInventory([]);
+  const facts = await bounded(
+    ctx.db
+      .query("facts")
+      .withIndex("by_generation_kind_day", (q: any) =>
+        q.eq("generation", business.activeImportId).eq("kind", "product"),
+      ),
+    12000,
+  );
+  return matchOpeningInventory(
+    facts
+      .filter((row: any) => row.data.warehouse === warehouse)
+      .map((row: any) => ({ code: row.data.key, name: row.data.label })),
+  );
+}
+
+export const openingPreview = query({
+  args: { businessId: v.id("businesses") },
+  handler: async (ctx, { businessId }) => {
+    const business = await requireBusiness(ctx, businessId);
+    const settings = await settingsFor(ctx, businessId);
+    return settings ? openingMatches(ctx, business, settings.warehouse) : [];
+  },
+});
+
+export const applyOpeningInventory = mutation({
+  args: {
+    businessId: v.id("businesses"),
+  },
+  handler: async (ctx, { businessId }) => {
+    const business = await requireBusiness(ctx, businessId);
+    const settings = await settingsFor(ctx, businessId);
+    if (!settings) throw new ConvexError("Configura el inventario primero.");
+    if (!business.activeImportId)
+      throw new ConvexError("Importa un reporte de ventas primero.");
+    const at = localTime(openingDay) + 86400000;
+    if (at > Date.now())
+      throw new ConvexError("El conteo no puede estar en el futuro.");
+    const matches = (
+      await openingMatches(ctx, business, settings.warehouse)
+    ).filter((row: any) => row.product);
+    if (!matches.length)
+      throw new ConvexError(
+        "No hay coincidencias únicas en los reportes de esta bodega.",
+      );
+    const events = await bounded(
+      ctx.db
+        .query("inventoryEvents")
+        .withIndex("by_business", (q) => q.eq("businessId", businessId)),
+      5000,
+    );
+    let inserted = 0;
+    for (const row of matches) {
+      const code = row.product.code;
+      const requestId = `opening-${openingDay}-${code}`;
+      const prior = events.find((event: any) => event.requestId === requestId);
+      if (prior) {
+        if (
+          prior.at !== at ||
+          prior.code !== code ||
+          prior.kind !== "count" ||
+          prior.quantity !== row.quantity ||
+          prior.warehouse !== settings.warehouse
+        )
+          throw new ConvexError(
+            "El conteo ya se guardó con otros datos. Revisa los movimientos antes de continuar.",
+          );
+        continue;
+      }
+      if (
+        events.some(
+          (event: any) =>
+            event.kind === "count" &&
+            event.code === code &&
+            event.warehouse === settings.warehouse &&
+            event.at === at,
+        )
+      )
+        throw new ConvexError(
+          `Ya existe un conteo para ${row.name} en esa fecha.`,
+        );
+      await ctx.db.insert("inventoryEvents", {
+        businessId,
+        warehouse: settings.warehouse,
+        code,
+        kind: "count",
+        quantity: row.quantity,
+        at,
+        reason: "Inventario físico al cierre del 4 de diciembre de 2026",
+        requestId,
+        createdAt: Date.now(),
+        userId: business.ownerId,
+      });
+      inserted++;
+    }
+    return inserted;
   },
 });
 

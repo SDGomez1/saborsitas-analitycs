@@ -8,6 +8,7 @@ import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 import { Card } from "./ui/card";
 import { NativeSelect } from "./ui/native-select";
+import { Boxes, PackagePlus, CircleAlert, PackageX } from "lucide-react";
 
 const number = (value) =>
   value == null
@@ -336,6 +337,132 @@ function EventForm({ businessId, perform, busy }) {
   );
 }
 
+function OpeningInventory({ businessId, perform, busy }) {
+  const rows = useQuery(api.inventory.openingPreview, { businessId });
+  const apply = useMutation(api.inventory.applyOpeningInventory);
+  const matched = rows?.filter((row) => row.product) ?? [];
+  const ambiguous = rows?.filter((row) => row.status === "ambiguous") ?? [];
+  return (
+    <Card className="cloud-card p-6!">
+      <h3>Conteo base · viernes 4 de diciembre de 2026</h3>
+      <p>
+        Tu conteo al cierre del viernes está precargado. Los movimientos se
+        cuentan desde el sábado 5 de diciembre a las 00:00 de Bogotá. Solo se
+        incluyen productos con una coincidencia única en los reportes de la
+        bodega. El saldo suma compras recibidas y ajustes, y descuenta ventas
+        desde el conteo.
+      </p>
+      {!rows ? (
+        <p role="status">Buscando productos en los reportes…</p>
+      ) : (
+        <>
+          <p className="mt-3">
+            {matched.length} productos encontrados ·{" "}
+            {rows.filter((row) => row.status === "missing").length} omitidos por
+            no aparecer en los reportes.
+          </p>
+          {!!ambiguous.length && (
+            <p role="alert">
+              Sin asignar por tener varios códigos:{" "}
+              {ambiguous.map((row) => row.name).join(", ")}. Registra estos
+              conteos por código en Conteos y ajustes.
+            </p>
+          )}
+          {!!matched.length && (
+            <details className="mt-3">
+              <summary className="cursor-pointer">
+                Ver cantidades iniciales
+              </summary>
+              <ul className="mt-2 grid gap-1 sm:grid-cols-2">
+                {matched.map((row) => (
+                  <li key={row.product.code}>
+                    {row.product.name} ({row.product.code}):{" "}
+                    {number(row.quantity)}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+          <form
+            className="mt-4 flex flex-wrap items-end gap-3"
+            onSubmit={(event) => {
+              event.preventDefault();
+              perform(
+                () => apply({ businessId }),
+                "Conteo base guardado. Las existencias se recalculan automáticamente.",
+              );
+            }}
+          >
+            <Button type="submit" disabled={busy || !matched.length}>
+              Aplicar conteo base
+            </Button>
+          </form>
+          <p className="mt-3 text-sm">
+            Aplicarlo de nuevo no duplica el conteo. Los conteos posteriores
+            conservan prioridad.
+          </p>
+        </>
+      )}
+    </Card>
+  );
+}
+
+function StockMetrics({ data }) {
+  const products = data.stock?.products ?? [];
+  const counted = products.filter((row) => row.available !== null);
+  const current = !data.stale && !data.hasReview;
+  const verified = products.filter((row) => row.reliable && current);
+  const metrics = [
+    [
+      "Unidades estimadas",
+      counted.length
+        ? number(counted.reduce((sum, row) => sum + row.available, 0))
+        : "—",
+      `${counted.length} de ${products.length} productos con conteo. ${current ? "Según los movimientos importados." : "Datos pendientes de actualizar o revisar."}`,
+      Boxes,
+    ],
+    [
+      "Productos agotados",
+      verified.length
+        ? number(verified.filter((row) => row.available === 0).length)
+        : "—",
+      `Entre ${verified.length} productos con saldo verificado y actualizado.`,
+      PackageX,
+    ],
+    [
+      "Unidades por ingresar",
+      data.stock
+        ? number(products.reduce((sum, row) => sum + row.incoming, 0))
+        : "—",
+      "Compras con equivalencia cuya entrada es posterior al corte.",
+      PackagePlus,
+    ],
+    [
+      "Productos por revisar",
+      data.stock ? number(products.filter((row) => !row.reliable).length) : "—",
+      "Sin conteo, con saldo negativo o con información incompleta.",
+      CircleAlert,
+    ],
+  ];
+  return (
+    <section
+      className="cloud-metrics restaurant-metrics"
+      aria-label="Inventario de un vistazo"
+    >
+      {metrics.map(([label, value, note, Icon]) => (
+        <Card className="cloud-metric" key={label}>
+          <div className="cloud-metric-icon">
+            <Icon aria-hidden="true" />
+          </div>
+          <span>{label}</span>
+          <strong>{value}</strong>
+          <small>{note}</small>
+        </Card>
+      ))}
+    </section>
+  );
+}
+
 export default function InventoryStock({ businessId }) {
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
@@ -365,6 +492,7 @@ export default function InventoryStock({ businessId }) {
   if (!data) return <p role="status">Calculando inventario…</p>;
   return (
     <div className="grid gap-5">
+      <StockMetrics data={data} />
       <Card className="cloud-card p-6!">
         <h2>Existencias y reposición</h2>
         <p>
@@ -386,7 +514,7 @@ export default function InventoryStock({ businessId }) {
         {data.vendty?.error && <p role="alert">{data.vendty.error}</p>}
         {data.hasReview && (
           <p role="alert">
-            Hay correos por revisar en Pedidos individuales. Se excluyen de los
+            Hay correos por revisar en Compras por pedido. Se excluyen de los
             saldos y se suspenden las sugerencias.
           </p>
         )}
@@ -421,16 +549,25 @@ export default function InventoryStock({ businessId }) {
           </option>
         ))}
       </datalist>
-      <Settings
-        key={data.settings?._id ?? "new"}
-        {...{ businessId, data, perform, busy }}
-      />
+      {!data.settings && <Settings {...{ businessId, data, perform, busy }} />}
       {data.settings && (
         <>
-          <Mappings {...{ businessId, data, perform, busy }} />
+          {!data.stock && (
+            <Card className="cloud-card p-6!" role="status">
+              <h3>Existencias pendientes de calcular</h3>
+              <p>
+                Aplica el conteo base y sincroniza Gmail y ventas. El saldo
+                aparecerá cuando ambas fuentes tengan una fecha de corte.
+              </p>
+            </Card>
+          )}
           {data.stock && (
             <Card className="cloud-card p-6!">
-              <h3>Stock en {data.settings.warehouse}</h3>
+              <h3>Inventario actual en {data.settings.warehouse}</h3>
+              <p>
+                Conteo inicial + recibido − vendido / consumido + ajustes =
+                saldo estimado al {date(data.through)}.
+              </p>
               <p>
                 Entradas y salidas desde el último conteo. Reposición: demanda
                 diaria de los últimos 28 días hasta el corte, con cobertura
@@ -451,10 +588,11 @@ export default function InventoryStock({ businessId }) {
                     <tr>
                       {[
                         "Producto",
+                        "Saldo actual",
+                        "Conteo inicial",
                         "Recibido",
                         "Vendido / consumido",
                         "Ajustes",
-                        "Saldo",
                         "Por ingresar",
                         "Días restantes",
                         "Sugerido",
@@ -488,6 +626,18 @@ export default function InventoryStock({ businessId }) {
                             </p>
                           )}
                         </th>
+                        <td className="p-2 text-lg font-semibold">
+                          {number(row.available)}
+                        </td>
+                        <td className="p-2">
+                          {number(row.count?.quantity)}
+                          {row.count && (
+                            <>
+                              <br />
+                              <small>{date(row.count.at)}</small>
+                            </>
+                          )}
+                        </td>
                         <td className="p-2">{number(row.received)}</td>
                         <td className="p-2">
                           {number(row.sold)}
@@ -498,7 +648,6 @@ export default function InventoryStock({ businessId }) {
                           </small>
                         </td>
                         <td className="p-2">{number(row.adjustments)}</td>
-                        <td className="p-2">{number(row.available)}</td>
                         <td className="p-2">{number(row.incoming)}</td>
                         <td className="p-2">
                           {number(
@@ -534,22 +683,40 @@ export default function InventoryStock({ businessId }) {
               </p>
             </Card>
           )}
-          <EventForm {...{ businessId, perform, busy }} />
+          <details
+            className="space-y-4"
+            open={!data.stock?.products.some((row) => row.count)}
+          >
+            <summary className="cursor-pointer rounded-lg border p-4 font-semibold">
+              Configurar inventario, conteos y equivalencias
+            </summary>
+            <Settings
+              key={data.settings._id}
+              {...{ businessId, data, perform, busy }}
+            />
+            <OpeningInventory {...{ businessId, perform, busy }} />
+            <Mappings {...{ businessId, data, perform, busy }} />
+            <EventForm {...{ businessId, perform, busy }} />
+          </details>
           <Card className="cloud-card p-6!">
-            <h3>Últimos movimientos manuales</h3>
-            {data.events.length ? (
-              <ul className="mt-3 grid gap-2">
-                {data.events.map((row) => (
-                  <li key={row._id}>
-                    {date(row.at)} · {row.code} ·{" "}
-                    {row.kind === "count" ? "Conteo" : "Ajuste"}:{" "}
-                    {number(row.quantity)} · {row.reason}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p>Todavía no hay conteos ni ajustes.</p>
-            )}
+            <details>
+              <summary className="cursor-pointer font-semibold">
+                Últimos movimientos manuales
+              </summary>
+              {data.events.length ? (
+                <ul className="mt-3 grid gap-2">
+                  {data.events.map((row) => (
+                    <li key={row._id}>
+                      {date(row.at)} · {row.code} ·{" "}
+                      {row.kind === "count" ? "Conteo" : "Ajuste"}:{" "}
+                      {number(row.quantity)} · {row.reason}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p>Todavía no hay conteos ni ajustes.</p>
+              )}
+            </details>
           </Card>
         </>
       )}

@@ -1,6 +1,6 @@
 "use client";
 
-import { usePaginatedQuery } from "convex/react";
+import { usePaginatedQuery, useQuery } from "convex/react";
 import { useState } from "react";
 import InventoryDashboard from "./InventoryDashboard.jsx";
 import InventoryStock from "./InventoryStock.jsx";
@@ -8,6 +8,12 @@ import { api } from "../convex/_generated/api";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { ReceiptText, Wallet, Boxes, ShoppingBag } from "lucide-react";
+import {
+  formatMoney,
+  formatDay,
+  formatQuantity,
+} from "../lib/analytics-display.mjs";
 import {
   Table,
   TableHeader,
@@ -25,6 +31,7 @@ const money = new Intl.NumberFormat("es-CO", {
 const amount = (cents) => money.format(cents / 100);
 
 function InventoryOrderList({ businessId }) {
+  const summary = useQuery(api.inventoryPurchases.dashboard, { businessId });
   const { results, status, loadMore } = usePaginatedQuery(
     api.inventoryPurchases.list,
     { businessId },
@@ -32,16 +39,72 @@ function InventoryOrderList({ businessId }) {
   );
   return (
     <div className="space-y-4">
+      <section
+        className="cloud-metrics restaurant-metrics"
+        aria-label="Resumen de compras"
+      >
+        {[
+          [
+            "Valor comprado",
+            summary?.data ? formatMoney(summary.data.total) : "—",
+            "Incluye envío e impuestos.",
+            Wallet,
+          ],
+          [
+            "Pedidos registrados",
+            summary?.data ? formatQuantity(summary.data.orderCount) : "—",
+            "Pedidos válidos del período.",
+            ReceiptText,
+          ],
+          [
+            "Unidades compradas",
+            summary?.data ? formatQuantity(summary.data.quantity) : "—",
+            "Presentaciones del proveedor; pueden ser cajas.",
+            ShoppingBag,
+          ],
+          [
+            "Productos / opciones",
+            summary?.data ? formatQuantity(summary.data.productCount) : "—",
+            "Combinaciones distintas compradas.",
+            Boxes,
+          ],
+        ].map(([label, value, note, Icon]) => (
+          <Card className="cloud-metric" key={label}>
+            <div className="cloud-metric-icon">
+              <Icon aria-hidden="true" />
+            </div>
+            <span>{label}</span>
+            <strong>{value}</strong>
+            <small>{note}</small>
+          </Card>
+        ))}
+      </section>
+      {summary ? (
+        <p className="text-sm text-muted-foreground">
+          Métricas del {formatDay(summary.from)} al {formatDay(summary.to)}:
+          últimos 90 días registrados, independientemente de los pedidos
+          cargados abajo.
+        </p>
+      ) : (
+        <p role="status">Calculando resumen de compras…</p>
+      )}
+      {summary?.error && <p role="alert">{summary.error}</p>}
+      {summary?.hasReview && (
+        <p role="status">
+          Hay pedidos por revisar; no se incluyen en las métricas ni en las
+          entradas de inventario.
+        </p>
+      )}
       <Card className="cloud-card p-6!">
-        <h2>Inventario comprado a Sabrositas</h2>
+        <h2>Qué compraste en cada pedido</h2>
         <p>
-          Los pedidos confirmados por correo se registran como recibidos. Las
-          cantidades y los costos de compra se consultan aquí, separados del
-          análisis de ventas.
+          Productos y cantidades de los pedidos importados de Sabrositas.
+          Consulta costos, envío e impuestos en el detalle de cada pedido.
         </p>
         <p>
-          Importes en pesos colombianos. La fecha y hora corresponden a la
-          confirmación del proveedor.
+          Los pedidos aparecen por orden de importación, del más reciente al más
+          antiguo. Las fechas corresponden a la confirmación del proveedor. Las
+          cantidades compradas no son el saldo actual después de ventas.
         </p>
       </Card>
       {status === "LoadingFirstPage" ? (
@@ -57,25 +120,57 @@ function InventoryOrderList({ businessId }) {
       ) : (
         results.map((purchase) => (
           <Card key={purchase._id} className="cloud-card p-6!">
-            <details>
-              <summary className="cursor-pointer">
-                <strong>Pedido n°{purchase.orderNumber}</strong>{" "}
-                <Badge variant="secondary">
-                  {purchase.status === "received"
-                    ? "Recibido"
-                    : "Requiere revisión"}
-                </Badge>
-                {purchase.order && (
-                  <span>
-                    {" "}
-                    ·{" "}
-                    {purchase.order.confirmedAt
-                      .replace("T", " ")
-                      .slice(0, 16)}{" "}
-                    · {purchase.order.quantity} unidades ·{" "}
-                    {amount(purchase.order.totalCents)}
-                  </span>
-                )}
+            <div className="flex flex-wrap items-center gap-2">
+              <strong>Pedido n°{purchase.orderNumber}</strong>{" "}
+              <Badge variant="secondary">
+                {purchase.status === "received"
+                  ? "Confirmado por correo"
+                  : "Requiere revisión"}
+              </Badge>
+              {purchase.order && (
+                <span>
+                  {" "}
+                  · {purchase.order.confirmedAt
+                    .replace("T", " ")
+                    .slice(0, 16)}{" "}
+                  · {purchase.order.quantity} unidades ·{" "}
+                  {amount(purchase.order.totalCents)}
+                </span>
+              )}
+            </div>
+            {purchase.status === "review" && (
+              <p className="mt-2" role="alert">
+                Pendiente de revisión. Este pedido no suma inventario.
+              </p>
+            )}
+            {purchase.order && (
+              <ul
+                className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3"
+                aria-label={`Productos del pedido ${purchase.orderNumber}`}
+              >
+                {purchase.order.items.map((item, index) => (
+                  <li
+                    key={index}
+                    className="flex items-start justify-between gap-3 rounded-lg border p-3"
+                  >
+                    <span>
+                      {item.name}
+                      {item.options && (
+                        <small className="block text-muted-foreground">
+                          {item.options}
+                        </small>
+                      )}
+                    </span>
+                    <strong className="whitespace-nowrap">
+                      × {formatQuantity(item.quantity)}
+                    </strong>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <details className="mt-4">
+              <summary className="cursor-pointer font-medium">
+                Ver costos y detalle del pedido
               </summary>
               <div className="mt-4 space-y-4">
                 {purchase.error && (
@@ -175,31 +270,39 @@ function InventoryOrderList({ businessId }) {
 }
 
 export default function InventoryPurchases({ businessId }) {
-  const [view, setView] = useState("metrics");
+  const [view, setView] = useState("stock");
   return (
     <>
       <div
         className="mb-4 flex flex-wrap gap-2"
         role="group"
-        aria-label="Vista de compras de inventario"
+        aria-label="Vistas de inventario"
       >
-        <Button variant={view === "stock" ? "default" : "outline"} aria-pressed={view === "stock"} onClick={() => setView("stock")}>Existencias y reposición</Button>
         <Button
-          variant={view === "metrics" ? "default" : "outline"}
-          aria-pressed={view === "metrics"}
-          onClick={() => setView("metrics")}
+          variant={view === "stock" ? "default" : "outline"}
+          aria-pressed={view === "stock"}
+          onClick={() => setView("stock")}
         >
-          Métricas y proyecciones
+          Inventario actual
         </Button>
         <Button
           variant={view === "orders" ? "default" : "outline"}
           aria-pressed={view === "orders"}
           onClick={() => setView("orders")}
         >
-          Pedidos individuales
+          Compras por pedido
+        </Button>
+        <Button
+          variant={view === "metrics" ? "default" : "outline"}
+          aria-pressed={view === "metrics"}
+          onClick={() => setView("metrics")}
+        >
+          Análisis de compras
         </Button>
       </div>
-      {view === "stock" ? <InventoryStock businessId={businessId} /> : view === "metrics" ? (
+      {view === "stock" ? (
+        <InventoryStock businessId={businessId} />
+      ) : view === "metrics" ? (
         <InventoryDashboard businessId={businessId} />
       ) : (
         <InventoryOrderList businessId={businessId} />
