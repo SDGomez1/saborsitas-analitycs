@@ -4,6 +4,7 @@ import { usePaginatedQuery, useQuery } from "convex/react";
 import { useState } from "react";
 import InventoryDashboard from "./InventoryDashboard.jsx";
 import InventoryStock from "./InventoryStock.jsx";
+import InventoryForecast from "./InventoryForecast.jsx";
 import { api } from "../convex/_generated/api";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -286,6 +287,13 @@ export default function InventoryPurchases({ businessId }) {
           Inventario actual
         </Button>
         <Button
+          variant={view === "forecast" ? "default" : "outline"}
+          aria-pressed={view === "forecast"}
+          onClick={() => setView("forecast")}
+        >
+          Próxima compra
+        </Button>
+        <Button
           variant={view === "orders" ? "default" : "outline"}
           aria-pressed={view === "orders"}
           onClick={() => setView("orders")}
@@ -302,6 +310,8 @@ export default function InventoryPurchases({ businessId }) {
       </div>
       {view === "stock" ? (
         <InventoryStock businessId={businessId} />
+      ) : view === "forecast" ? (
+        <InventoryForecast key={businessId} businessId={businessId} />
       ) : view === "metrics" ? (
         <InventoryDashboard businessId={businessId} />
       ) : (

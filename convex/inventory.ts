@@ -1,6 +1,13 @@
 import { v, ConvexError } from "convex/values";
-import { query, mutation, internalMutation } from "./_generated/server";
+import {
+  query,
+  mutation,
+  internalMutation,
+  internalQuery,
+} from "./_generated/server";
 import { internal } from "./_generated/api";
+import type { QueryCtx } from "./_generated/server";
+import type { Id } from "./_generated/dataModel";
 import { requireBusiness } from "./access";
 import { queueInventorySync } from "./vendty";
 import { buildStock, localTime, variantKey } from "../lib/inventory-stock.mjs";
@@ -381,63 +388,121 @@ export const syncAll = internalMutation({
   },
 });
 
+async function inventoryContext(ctx: QueryCtx, businessId: Id<"businesses">) {
+  const business = await requireBusiness(ctx, businessId);
+  const settings = await settingsFor(ctx, businessId);
+  const gmail = await ctx.db
+    .query("gmailConnections")
+    .withIndex("by_business", (q) => q.eq("businessId", businessId))
+    .unique();
+  const vendty = await ctx.db
+    .query("vendtyConnections")
+    .withIndex("by_business", (q) => q.eq("businessId", businessId))
+    .unique();
+  const latestRun = await ctx.db
+    .query("vendtyRuns")
+    .withIndex("by_business", (q) => q.eq("businessId", businessId))
+    .order("desc")
+    .first();
+  const ledger = await ctx.db
+    .query("vendtyCoverage")
+    .withIndex("by_business", (q) => q.eq("businessId", businessId))
+    .unique();
+  const purchases = await bounded(
+    ctx.db
+      .query("inventoryPurchases")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId)),
+    1000,
+  );
+  const mappings = await bounded(
+    ctx.db
+      .query("inventoryMappings")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId)),
+    1000,
+  );
+  const events = await bounded(
+    ctx.db
+      .query("inventoryEvents")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId)),
+    5000,
+  );
+  const salesThrough =
+    settings?.salesThrough ??
+    (ledger?.ranges.length
+      ? Math.min(
+          Date.now(),
+          Math.max(
+            ...ledger.ranges.map((range) => localTime(addDays(range.to, 1))),
+          ),
+        )
+      : null);
+  const through =
+    salesThrough && gmail?.lastSyncAt
+      ? Math.min(salesThrough, Math.floor(gmail.lastSyncAt / 3600000) * 3600000)
+      : salesThrough;
+  const hasReview = purchases.some((row: any) => row.status === "review");
+  const purchasesPending = !gmail?.lastSyncAt || gmail.status === "syncing";
+  const stale =
+    purchasesPending ||
+    !through ||
+    Date.now() - through > 2 * 3600000 ||
+    !vendty ||
+    ["error", "reconnect"].includes(gmail?.status ?? "") ||
+    ["failed", "uncertain"].includes(latestRun?.status ?? "");
+  return {
+    business,
+    settings,
+    gmail,
+    vendty,
+    latestRun,
+    ledger,
+    purchases,
+    mappings,
+    events,
+    through,
+    hasReview,
+    purchasesPending,
+    stale,
+  };
+}
+
+export const forecastContext = internalQuery({
+  args: { businessId: v.id("businesses") },
+  handler: async (ctx, { businessId }) => {
+    const data = await inventoryContext(ctx, businessId);
+    return {
+      business: data.business,
+      settings: data.settings,
+      purchases: data.purchases,
+      mappings: data.mappings,
+      events: data.events,
+      through: data.through,
+      ranges: data.ledger?.ranges ?? [],
+      stale: data.stale,
+      hasReview: data.hasReview,
+      purchasesPending: data.purchasesPending,
+    };
+  },
+});
+
 export const dashboard = query({
   args: { businessId: v.id("businesses"), refresh: v.number() },
   handler: async (ctx, { businessId }) => {
-    const business = await requireBusiness(ctx, businessId);
-    const settings = await settingsFor(ctx, businessId);
-    const gmail = await ctx.db
-      .query("gmailConnections")
-      .withIndex("by_business", (q) => q.eq("businessId", businessId))
-      .unique();
-    const vendty = await ctx.db
-      .query("vendtyConnections")
-      .withIndex("by_business", (q) => q.eq("businessId", businessId))
-      .unique();
-    const latestRun = await ctx.db
-      .query("vendtyRuns")
-      .withIndex("by_business", (q) => q.eq("businessId", businessId))
-      .order("desc")
-      .first();
-    const ledger = await ctx.db
-      .query("vendtyCoverage")
-      .withIndex("by_business", (q) => q.eq("businessId", businessId))
-      .unique();
-    const purchases = await bounded(
-      ctx.db
-        .query("inventoryPurchases")
-        .withIndex("by_business", (q) => q.eq("businessId", businessId)),
-      1000,
-    );
-    const mappings = await bounded(
-      ctx.db
-        .query("inventoryMappings")
-        .withIndex("by_business", (q) => q.eq("businessId", businessId)),
-      1000,
-    );
-    const events = await bounded(
-      ctx.db
-        .query("inventoryEvents")
-        .withIndex("by_business", (q) => q.eq("businessId", businessId)),
-      5000,
-    );
-    const salesThrough =
-      settings?.salesThrough ??
-      (ledger?.ranges.length
-        ? Math.min(
-            Date.now(),
-            Math.max(
-              ...ledger.ranges.map((range) => localTime(addDays(range.to, 1))),
-            ),
-          )
-        : null);
-    const through =
-      salesThrough && gmail?.lastSyncAt
-        ? Math.min(
-            salesThrough,
-            Math.floor(gmail.lastSyncAt / 3600000) * 3600000,
-          )
-        : salesThrough;
+    const {
+      business,
+      settings,
+      gmail,
+      vendty,
+      latestRun,
+      ledger,
+      purchases,
+      mappings,
+      events,
+      through,
+      hasReview,
+      purchasesPending,
+      stale,
+    } = await inventoryContext(ctx, businessId);
     const latestCounts = new Map<string, number>();
     for (const event of events)
       if (
@@ -479,15 +544,6 @@ export const dashboard = query({
             name: item.name,
             options: item.options,
           });
-    const hasReview = purchases.some((row: any) => row.status === "review");
-    const purchasesPending = !gmail?.lastSyncAt || gmail.status === "syncing";
-    const stale =
-      purchasesPending ||
-      !through ||
-      Date.now() - through > 2 * 3600000 ||
-      !vendty ||
-      ["error", "reconnect"].includes(gmail?.status ?? "") ||
-      ["failed", "uncertain"].includes(latestRun?.status ?? "");
     const stock =
       settings && through
         ? buildStock({
