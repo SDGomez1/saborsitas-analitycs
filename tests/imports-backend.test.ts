@@ -55,8 +55,11 @@ test('queues simultaneous reports per business and duplicate exports do not dupl
   await t.mutation(internal.imports.received,{importId:third,objectKey:'file3'});
   await t.mutation(internal.imports.dispatch,{businessId});
   await t.action(internal.processor.prepare,{importId:third});
+  expect((await t.query(internal.imports.get,{importId:third}))?.reusedGeneration).toBe(second);
   await t.action(internal.processor.stage,{importId:third});
   await t.mutation(internal.imports.publish,{importId:third});
+  expect(await user.query(api.businesses.current,{})).toMatchObject({activeImportId:second,latestImportId:third});
+  expect(await t.run(ctx=>ctx.db.query('facts').withIndex('by_generation_day',q=>q.eq('generation',third)).collect())).toEqual([]);
   const result=await user.query(api.analytics.dashboard,{businessId,from:'2026-11-01',to:'2026-11-30',scope:'all'});
   expect(result.invoiceCount).toBe(994);
   expect(result.totals.quantity).toBe(2228);
@@ -64,6 +67,7 @@ test('queues simultaneous reports per business and duplicate exports do not dupl
   expect(result.products).toHaveLength(43);
   expect((await user.query(api.businesses.current,{}))?.revision).toBe(3);
   await t.mutation(internal.cleanup.generation,{generation:first});
+  await t.mutation(internal.cleanup.generation,{generation:second});
   expect((await user.query(api.analytics.dashboard,{businessId,from:'2026-11-01',to:'2026-11-30',scope:'all'})).totals.gross).toBe(result.totals.gross);
 });
 
@@ -76,6 +80,96 @@ test('business data and invoice detail cannot be accessed by another signed-in o
   await expect(other.query(api.imports.list,{businessId})).rejects.toThrow('no autorizado');
   await expect(other.query(api.analytics.dashboard,{businessId,from:'2026-11-01',to:'2026-11-30'})).rejects.toThrow('no autorizado');
   await expect(t.query(api.imports.list,{businessId})).rejects.toThrow('no autorizado');
+  await expect(t.query(api.analytics.reportContext,{businessId})).rejects.toThrow();
+  await expect(other.query(api.analytics.reportContext,{businessId})).rejects.toThrow();
+});
+
+test('repeated exact imports retain details and inventory, while changed source rows stage a new generation',async()=>{
+  const {t,user,businessId}=await setup();
+  const bytes=await readFile(new URL('../data/transacciones-source.xlsx',import.meta.url));
+  storage.set('original',bytes);
+  async function prepare(){
+    const importId=await t.mutation(internal.imports.reserve,{businessId,filename:'original.xlsx',size:bytes.length,objectKey:'original',source:'upload'});
+    await t.mutation(internal.imports.received,{importId,objectKey:'original'});
+    await t.mutation(internal.imports.dispatch,{businessId});
+    await t.action(internal.processor.prepare,{importId});
+    return importId;
+  }
+  async function publish(importId:any){
+    await t.action(internal.processor.stage,{importId});
+    await t.mutation(internal.imports.publish,{importId});
+  }
+  const first=await prepare();await publish(first);
+  const filters={businessId,from:'2026-11-01',to:'2026-11-30'};
+  const invoices=await user.query(api.analytics.invoices,filters);
+  const invoiceId=invoices.page[0]._id;
+  const detail=await user.query(api.analytics.invoice,{businessId,invoiceId});
+  expect(detail?.lines.length).toBeGreaterThan(0);
+  await t.run(ctx=>ctx.db.insert('inventorySettings',{businessId,warehouse:detail!.summary.warehouse,targetDays:14,enabled:false}));
+  const inventory=await user.query(api.inventory.dashboard,{businessId,refresh:0});
+  const opening=await user.query(api.inventory.openingPreview,{businessId});
+  expect(inventory.catalog.length).toBeGreaterThan(0);
+  for(let n=0;n<2;n++){
+    vi.setSystemTime(Date.now()+60000);
+    const next=await prepare();
+    expect((await t.query(internal.imports.get,{importId:next}))?.reusedGeneration).toBe(first);
+    await publish(next);
+    await t.mutation(internal.cleanup.generation,{generation:first});
+    expect(await user.query(api.analytics.invoice,{businessId,invoiceId})).toEqual(detail);
+    expect((await user.query(api.inventory.dashboard,{businessId,refresh:0})).catalog).toEqual(inventory.catalog);
+    expect(await user.query(api.inventory.openingPreview,{businessId})).toEqual(opening);
+    const context=await user.query(api.analytics.reportContext,{businessId});
+    expect(context.metadata.freshness.salesImportCreatedAt).toBe(Date.now());
+    expect(context.snapshotReady).toBe(true);
+    const rows=await t.run(async ctx=>Promise.all(['invoiceSummaries','invoiceLines','facts'].map(table=>ctx.db.query(table as any).collect())));
+    expect(rows.flat().every(row=>row.generation===first)).toBe(true);
+  }
+  const current=await user.query(api.businesses.current,{});
+  const snapshot=JSON.parse(Buffer.from(storage.get(current!.snapshotKey!)!).toString());
+  snapshot.invoices[0].lines[0].sourceRow+=100;
+  storage.set(current!.snapshotKey!,Buffer.from(JSON.stringify(snapshot)));
+  const changed=await prepare();
+  expect((await t.query(internal.imports.get,{importId:changed}))?.reusedGeneration).toBeUndefined();
+  await expect(t.mutation(internal.imports.publish,{importId:changed})).rejects.toThrow('incompleta');
+  await publish(changed);
+  expect(await user.query(api.businesses.current,{})).toMatchObject({activeImportId:changed,latestImportId:changed,revision:4});
+  expect(await user.query(api.analytics.invoice,{businessId,invoiceId})).toBeNull();
+  await t.mutation(internal.cleanup.generation,{generation:first});
+  expect((await user.query(api.analytics.dashboard,filters)).invoiceCount).toBe(497);
+});
+
+test('failed reuse can be retried and publication rejects a foreign generation',async()=>{
+  const {t,user,businessId}=await setup();
+  const bytes=await readFile(new URL('../data/transacciones-source.xlsx',import.meta.url));
+  storage.set('retry',bytes);
+  const first=await t.mutation(internal.imports.reserve,{businessId,filename:'first.xlsx',size:bytes.length,objectKey:'retry',source:'upload'});
+  await t.mutation(internal.imports.received,{importId:first,objectKey:'retry'});
+  await t.mutation(internal.imports.dispatch,{businessId});
+  await t.action(internal.processor.prepare,{importId:first});
+  await t.action(internal.processor.stage,{importId:first});
+  await t.mutation(internal.imports.publish,{importId:first});
+  const next=await t.mutation(internal.imports.reserve,{businessId,filename:'next.xlsx',size:bytes.length,objectKey:'retry',source:'upload'});
+  await t.mutation(internal.imports.received,{importId:next,objectKey:'retry'});
+  await t.mutation(internal.imports.dispatch,{businessId});
+  await t.action(internal.processor.prepare,{importId:next});
+  expect((await t.query(internal.imports.get,{importId:next}))?.reusedGeneration).toBe(first);
+  await t.mutation(internal.imports.fail,{importId:next,message:'Transient failure'});
+  await t.mutation(internal.cleanup.generation,{generation:next});
+  await user.mutation(api.imports.retry,{importId:next});
+  expect((await t.query(internal.imports.get,{importId:next}))?.reusedGeneration).toBeUndefined();
+  await t.mutation(internal.cleanup.staging,{generation:next});
+  await t.mutation(internal.imports.dispatch,{businessId});
+  await t.action(internal.processor.prepare,{importId:next});
+  const foreign=await t.run(async ctx=>{
+    const ownerId=await ctx.db.insert('users',{email:'foreign@example.test'});
+    const otherBusiness=await ctx.db.insert('businesses',{ownerId,name:'Other',timezone:'America/Bogota',revision:0});
+    return ctx.db.insert('imports',{businessId:otherBusiness,filename:'foreign',size:1,objectKey:'foreign',source:'upload',status:'published',createdAt:Date.now()});
+  });
+  await t.run(ctx=>ctx.db.patch(next,{reusedGeneration:foreign}));
+  await expect(t.mutation(internal.imports.publish,{importId:next})).rejects.toThrow('reutilizada');
+  await t.run(ctx=>ctx.db.patch(next,{reusedGeneration:first}));
+  await t.mutation(internal.imports.publish,{importId:next});
+  expect(await user.query(api.businesses.current,{})).toMatchObject({activeImportId:first,latestImportId:next,revision:2});
 });
 
 test('summary comparison coverage distinguishes observed filtered dates from confirmed empty dates',async()=>{

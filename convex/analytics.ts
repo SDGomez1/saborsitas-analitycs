@@ -43,3 +43,8 @@ export const historicalContext=internalQuery({args:{businessId:v.id('businesses'
   const business=await requireBusiness(ctx,businessId);
   return {business,metadata:await coverageMetadata(ctx,business)};
 }});
+
+export const reportContext=query({args:{businessId:v.id('businesses')},handler:async(ctx,{businessId})=>{
+  const business=await requireBusiness(ctx,businessId);
+  return {revision:business.revision,snapshotReady:!!business.snapshotKey&&!!business.snapshotVersion,metadata:await coverageMetadata(ctx,business)};
+}});

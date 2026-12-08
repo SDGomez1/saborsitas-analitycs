@@ -53,7 +53,7 @@ export const received=internalMutation({args:{importId:v.id('imports'),objectKey
 export const dispatch=internalMutation({args:{businessId:v.id('businesses')},handler:async(ctx,{businessId})=>{
   const business=await ctx.db.get(businessId);if(!business)return;
   if(business.processingImportId)return;
-  const next=await ctx.db.query('imports').withIndex('by_business',q=>q.eq('businessId',businessId)).filter(q=>q.eq(q.field('status'),'queued')).first();
+  const next=await ctx.db.query('imports').withIndex('by_business_status',q=>q.eq('businessId',businessId).eq('status','queued')).first();
   if(!next)return;
   await ctx.db.patch(businessId,{processingImportId:next._id});
   const workflowId=await workflow.start(ctx,internal.workflows.process,{importId:next._id},{onComplete:internal.workflows.completed,context:{importId:next._id}});
@@ -65,7 +65,7 @@ async function restart(ctx:any,importId:any,allowReplacement:boolean){
   await requireBusiness(ctx,record.businessId);
   if(!['failed','quarantined','conflict'].includes(record.status))throw new ConvexError('La importación no se puede reiniciar');
   if(allowReplacement&&record.status!=='conflict')throw new ConvexError('No hay correcciones pendientes');
-  await ctx.db.patch(importId,{status:'cleaning',error:undefined,allowReplacement,baseRevision:undefined,snapshotKey:undefined,snapshotVersion:undefined,stagedInvoices:0,stagedFacts:0});
+  await ctx.db.patch(importId,{status:'cleaning',error:undefined,allowReplacement,baseRevision:undefined,snapshotKey:undefined,snapshotVersion:undefined,reusedGeneration:undefined,stagedInvoices:0,stagedFacts:0});
   await ctx.scheduler.runAfter(0,internal.cleanup.staging,{generation:importId});
 }
 export const retry=mutation({args:{importId:v.id('imports')},handler:async(ctx,{importId})=>restart(ctx,importId,false)});
@@ -82,7 +82,7 @@ export const begin=internalMutation({args:{importId:v.id('imports')},handler:asy
   if(record.baseRevision===undefined)await ctx.db.patch(importId,{status:'processing',baseRevision:business.revision,stagedInvoices:0,stagedFacts:0});
   return {record:await ctx.db.get(importId),business};
 }});
-export const prepared=internalMutation({args:{importId:v.id('imports'),snapshotKey:v.string(),snapshotVersion:v.optional(v.string()),sha256:v.string(),from:v.string(),to:v.string(),invoiceCount:v.number(),lineCount:v.number(),expectedInvoices:v.number(),expectedFacts:v.number(),sourceIds:v.array(v.id('imports')),footer:v.any()},handler:async(ctx,{importId,...args})=>ctx.db.patch(importId,args)});
+export const prepared=internalMutation({args:{importId:v.id('imports'),snapshotKey:v.string(),snapshotVersion:v.optional(v.string()),sha256:v.string(),from:v.string(),to:v.string(),invoiceCount:v.number(),lineCount:v.number(),expectedInvoices:v.number(),expectedFacts:v.number(),reusedGeneration:v.optional(v.id('imports')),sourceIds:v.array(v.id('imports')),footer:v.any()},handler:async(ctx,{importId,...args})=>ctx.db.patch(importId,args)});
 export const fail=internalMutation({args:{importId:v.id('imports'),message:v.string()},handler:async(ctx,{importId,message})=>{
   const record=await ctx.db.get(importId);if(!record||record.status==='published')return;
   const kind=message.includes('CONFLICT:')?'conflict':message.includes('VALIDATION:')?'quarantined':'failed';
@@ -117,11 +117,16 @@ export const publish=internalMutation({args:{importId:v.id('imports')},handler:a
   if(record.status==='published')return;
   const business=await ctx.db.get(record.businessId);
   if(!business||business.revision!==record.baseRevision)throw new Error('Los datos cambiaron durante la importación. Reintenta para incluir la revisión más reciente.');
-  if(record.status!=='processing'||!record.snapshotKey||record.stagedInvoices!==record.expectedInvoices||record.stagedFacts!==record.expectedFacts)throw new Error('La revisión está incompleta');
+  if(record.status!=='processing'||!record.snapshotKey||(!record.reusedGeneration&&(record.stagedInvoices!==record.expectedInvoices||record.stagedFacts!==record.expectedFacts)))throw new Error('La revisión está incompleta');
+  const previousGeneration=business.activeImportId;
+  if(record.reusedGeneration){
+    const reused=await ctx.db.get(record.reusedGeneration);
+    if(record.reusedGeneration!==previousGeneration||!reused||reused.businessId!==record.businessId||reused.status!=='published'||reused.expectedInvoices!==record.expectedInvoices||reused.expectedFacts!==record.expectedFacts)throw new Error('La revisión reutilizada no está disponible');
+  }
   if(business.processingImportId!==importId)throw new Error('La importación perdió el turno de publicación');
-  await ctx.db.patch(business._id,{revision:business.revision+1,activeImportId:importId,processingImportId:undefined,from:record.from,to:record.to,snapshotKey:record.snapshotKey,snapshotVersion:record.snapshotVersion});
+  await ctx.db.patch(business._id,{revision:business.revision+1,activeImportId:record.reusedGeneration??importId,latestImportId:importId,processingImportId:undefined,from:record.from,to:record.to,snapshotKey:record.snapshotKey,snapshotVersion:record.snapshotVersion});
   await ctx.db.patch(importId,{status:'published',error:undefined});
   if(record.source==='vendty')await confirmVendtyCoverage(ctx,importId);
-  if(business.activeImportId)await ctx.scheduler.runAfter(0,internal.cleanup.generation,{generation:business.activeImportId});
+  if(previousGeneration&&previousGeneration!==(record.reusedGeneration??importId))await ctx.scheduler.runAfter(0,internal.cleanup.generation,{generation:previousGeneration});
   await ctx.scheduler.runAfter(0,internal.imports.dispatch,{businessId:business._id});
 }});

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAction, useQuery } from "convex/react";
 import { api } from "../convex/_generated/api";
 import { previousPeriod } from "../lib/period-comparison.mjs";
@@ -22,10 +22,52 @@ export function useSalesReport({ business, filters, options, view, enabled }) {
   };
   const key = JSON.stringify([args, options, view, historicalRange]);
   const [request, setRequest] = useState({ key });
-  const historical = historicalRange || Boolean(request.overflow);
+  const historical =
+    historicalRange || (request.key === key && Boolean(request.overflow));
+  const context = useQuery(
+    api.analytics.reportContext,
+    enabled && !historical ? { businessId: business._id } : "skip",
+  );
+  const calculateReport = useAction(api.historicalAnalytics.calculate);
+  const automaticArgs = JSON.stringify({ ...args, comparison: compare });
+  const automaticKey = JSON.stringify([
+    automaticArgs,
+    context,
+    business.revision,
+  ]);
+  const automatic = enabled && !historical && context?.snapshotReady;
+  const [automaticRequest, setAutomaticRequest] = useState({});
+  const automaticFailed =
+    automaticRequest.key === automaticKey && automaticRequest.failed;
+  useEffect(() => {
+    if (!automatic || context.revision !== business.revision) return;
+    let cancelled = false;
+    setAutomaticRequest({ key: automaticKey });
+    calculateReport(JSON.parse(automaticArgs)).then(
+      (result) => {
+        if (!cancelled) setAutomaticRequest({ key: automaticKey, result });
+      },
+      () => {
+        if (!cancelled)
+          setAutomaticRequest({ key: automaticKey, failed: true });
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    automatic,
+    automaticKey,
+    automaticArgs,
+    calculateReport,
+    context?.revision,
+    business.revision,
+  ]);
   const current = useQuery(
     api.analytics.dashboard,
-    enabled && !historical ? liveArgs : "skip",
+    enabled && !historical && context && (!automatic || automaticFailed)
+      ? liveArgs
+      : "skip",
   );
   const period =
     compare &&
@@ -40,7 +82,6 @@ export function useSalesReport({ business, filters, options, view, enabled }) {
     api.analytics.dashboard,
     period ? { ...liveArgs, from: period.from, to: period.to } : "skip",
   );
-  const calculateReport = useAction(api.historicalAnalytics.calculate);
   if (request.key !== key) setRequest({ key });
   else if (!historical && current?.errorCode === "HISTORICAL_REQUIRED")
     setRequest({ key, overflow: "current" });
@@ -80,15 +121,23 @@ export function useSalesReport({ business, filters, options, view, enabled }) {
   }
 
   const result = !stale && request.key === key ? request.result : undefined;
+  const automaticResult =
+    automatic &&
+    automaticRequest.key === automaticKey &&
+    automaticRequest.result?.current.revision === business.revision
+      ? automaticRequest.result
+      : undefined;
   const comparisonOverflow = request.overflow === "previous";
   const fallback = request.fallbackCurrent;
   return {
     dashboard:
       result?.current ??
+      automaticResult?.current ??
       current ??
       (fallback?.revision === business.revision ? fallback : undefined),
     previous:
       result?.previous ??
+      automaticResult?.previous ??
       (comparisonOverflow
         ? {
             error: "Calcula el reporte histórico para comparar ambos períodos.",

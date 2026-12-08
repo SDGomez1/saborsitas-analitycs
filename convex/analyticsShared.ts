@@ -18,7 +18,7 @@ export async function coverageMetadata(ctx:QueryCtx,business:Doc<'businesses'>){
     ctx.db.query('vendtyCoverage').withIndex('by_business',q=>q.eq('businessId',business._id)).unique(),
     ctx.db.query('gmailConnections').withIndex('by_business',q=>q.eq('businessId',business._id)).unique(),
     ctx.db.query('inventorySettings').withIndex('by_business',q=>q.eq('businessId',business._id)).unique(),
-    business.activeImportId?ctx.db.get(business.activeImportId):null
+    (business.latestImportId??business.activeImportId)?ctx.db.get((business.latestImportId??business.activeImportId)!):null
   ]);
   const coverageEnd=ledger?.ranges.reduce((latest,range)=>range.to>latest?range.to:latest,'');
   const salesThrough=Math.max(inventory?.salesThrough??0,coverageEnd?Date.parse(`${coverageEnd}T00:00:00-05:00`)+86400000:0)||null;

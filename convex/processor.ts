@@ -1,6 +1,7 @@
 'use node';
 
 import {createHash} from 'node:crypto';
+import {isDeepStrictEqual} from 'node:util';
 import {v} from 'convex/values';
 import {internalAction} from './_generated/server';
 import {internal} from './_generated/api';
@@ -30,18 +31,19 @@ export const prepare=internalAction({args:{importId:v.id('imports')},handler:asy
   if(conflicts.length)throw new Error(`CONFLICT: ${conflicts.length} facturas diferentes comparten identificador: ${conflicts.slice(0,8).join(', ')}. Confirma que son correcciones del mismo documento antes de reemplazarlas.`);
   const all=[...invoices.values()].sort((a,b)=>a.timestamp.localeCompare(b.timestamp)||a.key.localeCompare(b.key));
   const facts=buildFacts(all);
+  const reusedGeneration=business.activeImportId&&isDeepStrictEqual(previous.invoices,all)&&isDeepStrictEqual(previous.facts,facts)?business.activeImportId:undefined;
   const sourceIds=[...new Set([...previous.sourceIds,importId])];
   const snapshot={version:1,parserVersion:1,sourceIds,invoices:all,facts};
   const payload=Buffer.from(JSON.stringify(snapshot));
   if(payload.length>100*1024*1024)throw new Error('VALIDATION: El historial supera el tamaño admitido para esta versión');
   const snapshotKey=`${objectPrefix('snapshots')}${record.businessId}/${importId}.json`;
   const saved=await putObject(snapshotKey,payload,'application/json');
-  await ctx.runMutation(internal.imports.prepared,{importId,snapshotKey,snapshotVersion:saved.versionId,sha256:createHash('sha256').update(bytes).digest('hex'),from:all[0]?.day??record.reportFrom!,to:all[all.length-1]?.day??record.reportTo!,invoiceCount:parsed.invoices.length,lineCount:parsed.invoices.reduce((n,i)=>n+i.lines.length,0),expectedInvoices:all.length,expectedFacts:facts.length,sourceIds,footer:parsed.footer});
+  await ctx.runMutation(internal.imports.prepared,{importId,snapshotKey,snapshotVersion:saved.versionId,sha256:createHash('sha256').update(bytes).digest('hex'),from:all[0]?.day??record.reportFrom!,to:all[all.length-1]?.day??record.reportTo!,invoiceCount:parsed.invoices.length,lineCount:parsed.invoices.reduce((n,i)=>n+i.lines.length,0),expectedInvoices:all.length,expectedFacts:facts.length,...(reusedGeneration?{reusedGeneration}:{}),sourceIds,footer:parsed.footer});
 }});
 export const stage=internalAction({args:{importId:v.id('imports')},handler:async(ctx,{importId}):Promise<void>=>{
   const record=await ctx.runQuery(internal.imports.get,{importId});
   if(!record?.snapshotKey)throw new Error('Falta la revisión preparada');
-  if(record.status==='published')return;
+  if(record.status==='published'||record.reusedGeneration)return;
   const snapshot=JSON.parse((await readObject(record.snapshotKey,record.snapshotVersion,100*1024*1024)).toString('utf8'));
   for(let offset=record.stagedInvoices??0;offset<snapshot.invoices.length;){
     const batch:any[]=[];let bytes=0;

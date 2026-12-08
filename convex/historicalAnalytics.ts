@@ -31,7 +31,7 @@ export const calculate=action({
     const previous=args.comparison?summarize({...args,...previousPeriod(args.from,args.to)}):undefined;
     const result={current,...(previous?{previous}:{})};
     if(Buffer.byteLength(JSON.stringify(result),'utf8')>12*1024*1024)throw new ConvexError('El resultado histórico es demasiado grande. Reduce el período o aplica filtros.');
-    await ctx.runQuery(internal.analytics.historicalContext,{businessId:args.businessId});
+    await ctx.runQuery(internal.businesses.authorize,{businessId:args.businessId});
     return result;
   }
 });
