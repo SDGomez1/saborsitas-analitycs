@@ -21,7 +21,7 @@ import {
   TableBody,
 } from "@/components/ui/table";
 
-import { Component, useEffect, useRef, useState } from "react";
+import { Activity, Component, useEffect, useRef, useState } from "react";
 import {
   formatQuantity,
   formatMoney as money,
@@ -793,9 +793,9 @@ function Workspace({ business, settings }) {
             {view === "connections" && (
               <Connections businessId={business._id} settings={settings} />
             )}
-            {view === "inventory" && (
+            <Activity mode={view === "inventory" ? "visible" : "hidden"}>
               <InventoryPurchases businessId={business._id} />
-            )}
+            </Activity>
           </div>
           <footer className="cloud-footer">
             <span>

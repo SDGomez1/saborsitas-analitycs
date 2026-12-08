@@ -387,7 +387,7 @@ export default function InventoryForecast({ businessId }) {
                 caducidad antes de comprar.
               </p>
               <p>
-                La lista se conserva mientras esta vista está abierta.
+                Puedes cambiar de sección y volver sin perder la lista.
                 «Actualizar compra» vuelve a calcularla con los datos
                 disponibles.
               </p>

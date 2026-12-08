@@ -1,7 +1,7 @@
 "use client";
 
 import { usePaginatedQuery, useQuery } from "convex/react";
-import { useState } from "react";
+import { Activity, useState } from "react";
 import InventoryDashboard from "./InventoryDashboard.jsx";
 import InventoryStock from "./InventoryStock.jsx";
 import InventoryForecast from "./InventoryForecast.jsx";
@@ -310,13 +310,14 @@ export default function InventoryPurchases({ businessId }) {
       </div>
       {view === "stock" ? (
         <InventoryStock businessId={businessId} />
-      ) : view === "forecast" ? (
-        <InventoryForecast key={businessId} businessId={businessId} />
       ) : view === "metrics" ? (
         <InventoryDashboard businessId={businessId} />
-      ) : (
+      ) : view === "orders" ? (
         <InventoryOrderList businessId={businessId} />
-      )}
+      ) : null}
+      <Activity mode={view === "forecast" ? "visible" : "hidden"}>
+        <InventoryForecast key={businessId} businessId={businessId} />
+      </Activity>
     </>
   );
 }
