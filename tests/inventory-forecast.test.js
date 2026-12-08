@@ -169,7 +169,7 @@ test("incoming packs offset demand only if they arrive inside the horizon", () =
   assert.equal(buildPurchaseForecast(data).products[0].suggested, 0);
 });
 
-test("stale data, review, missing counts, negative stock and recent gaps block purchases without hiding demand", () => {
+test("unverified balances use zero at the cutoff without replacing the stored balance", () => {
   for (const change of [
     (data) => {
       data.context.stale = true;
@@ -182,9 +182,6 @@ test("stale data, review, missing counts, negative stock and recent gaps block p
     },
     (data) => {
       data.context.events[0].at = localTime("2026-11-01");
-    },
-    (data) => {
-      data.context.ranges[0].to = "2026-11-28";
     },
     (data) => {
       data.context.purchases = [
@@ -200,11 +197,79 @@ test("stale data, review, missing counts, negative stock and recent gaps block p
   ]) {
     const data = input();
     change(data);
+    const before = JSON.stringify(data);
     const row = buildPurchaseForecast(data).products[0];
-    assert.equal(row.suggested, null);
+    assert.equal(row.suggested, 6);
+    assert.equal(row.stockUsed, 0);
+    assert.equal(row.stockAssumedZero, true);
     assert.ok(row.projection);
-    assert.ok(row.reasons.length);
+    assert.deepEqual(row.reasons, []);
+    assert.equal(JSON.stringify(data), before);
   }
+});
+
+test("recent sales gaps are disclosed and do not erase a verified count taken after the gap", () => {
+  const data = input();
+  data.context.ranges[0].to = "2026-11-28";
+  const result = buildPurchaseForecast(data);
+  assert.equal(result.products[0].stockUsed, 1);
+  assert.equal(result.products[0].stockAssumedZero, false);
+  assert.equal(result.products[0].suggested, 5);
+  assert.ok(result.warnings.some((warning) => warning.includes("cobertura")));
+});
+
+test("verified stock, including an actual zero count, is preserved per product", () => {
+  const data = input();
+  data.invoices.push(
+    ...data.invoices.map((invoice) => ({
+      ...invoice,
+      lines: [{ ...invoice.lines[0], code: "AAG_02", quantity: 1 }],
+    })),
+  );
+  data.facts.push(
+    ...data.facts.map((fact) => ({ ...fact, key: "AAG_02", quantity: 1 })),
+  );
+  const result = buildPurchaseForecast(data);
+  const verified = result.products.find((row) => row.code === "AAG_01");
+  const assumed = result.products.find((row) => row.code === "AAG_02");
+  assert.equal(verified.stockUsed, 1);
+  assert.equal(verified.suggested, 5);
+  assert.equal(verified.stockAssumedZero, false);
+  assert.equal(assumed.available, null);
+  assert.equal(assumed.stockUsed, 0);
+  assert.equal(assumed.suggested, 3);
+  assert.equal(assumed.stockAssumedZero, true);
+  assert.equal(result.totalSuggested, 8);
+  assert.equal(result.assumedStockCount, 1);
+  data.context.events[0].quantity = 0;
+  const zero = buildPurchaseForecast(data).products.find(
+    (row) => row.code === "AAG_01",
+  );
+  assert.equal(zero.stockUsed, 0);
+  assert.equal(zero.stockAssumedZero, false);
+});
+
+test("a zero stock assumption still deducts only mapped confirmed arrivals within the horizon", () => {
+  const data = input();
+  data.context.events = [];
+  data.context.hasReview = true;
+  data.context.mappings = [
+    { key: variantKey("Caja", ""), components: [{ code: "AAG_01", units: 2 }] },
+  ];
+  const order = {
+    confirmedAt: "2026-11-30T20:00:00",
+    items: [{ name: "Caja", options: "", quantity: 1, totalCents: 1000 }],
+  };
+  data.context.purchases = [
+    { status: "received", order },
+    { status: "review", order },
+  ];
+  const result = buildPurchaseForecast(data);
+  assert.equal(result.products[0].stockUsed, 0);
+  assert.equal(result.products[0].incoming, 2);
+  assert.equal(result.products[0].suggested, 4);
+  assert.equal(result.blockedCount, 0);
+  assert.ok(result.warnings.some((warning) => warning.includes("revisión")));
 });
 
 test("other warehouses, beverages, desserts and reclassified codes never enter the recommendation", () => {
