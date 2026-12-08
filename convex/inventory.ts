@@ -249,21 +249,45 @@ export const sync = mutation({
 
 async function openingMatches(ctx: any, business: any, warehouse: string) {
   if (!business.activeImportId) return matchOpeningInventory([]);
-  const facts = await ctx.db
-    .query("facts")
-    .withIndex("by_generation_kind_day", (q: any) =>
-      q.eq("generation", business.activeImportId).eq("kind", "product"),
-    )
-    .take(12001);
-  if (facts.length > 12000)
-    throw new ConvexError(
-      "El catálogo excede el límite de consulta. No se asignan coincidencias parciales.",
-    );
-  return matchOpeningInventory(
-    facts
-      .filter((row: any) => row.data.warehouse === warehouse)
-      .map((row: any) => ({ code: row.data.key, name: row.data.label })),
-  );
+  const catalog = [];
+  let code: string | null = null;
+  let name: string | null = null;
+  const scope = (q: any) =>
+    q
+      .eq("generation", business.activeImportId)
+      .eq("kind", "product")
+      .eq("data.warehouse", warehouse);
+  while (true) {
+    let row: any =
+      code === null
+        ? null
+        : await ctx.db
+            .query("facts")
+            .withIndex("by_generation_product_catalog", (q: any) =>
+              scope(q).eq("data.key", code).gt("data.label", name),
+            )
+            .first();
+    if (!row)
+      row = await ctx.db
+        .query("facts")
+        .withIndex("by_generation_product_catalog", (q: any) =>
+          code === null ? scope(q) : scope(q).gt("data.key", code),
+        )
+        .first();
+    if (!row) break;
+    if (typeof row.data.key !== "string" || typeof row.data.label !== "string")
+      throw new ConvexError(
+        "El reporte contiene un producto sin código o nombre válido.",
+      );
+    code = row.data.key;
+    name = row.data.label;
+    catalog.push({ code, name });
+    if (catalog.length > 1000)
+      throw new ConvexError(
+        "El catálogo excede el límite de productos. No se asignan coincidencias parciales.",
+      );
+  }
+  return matchOpeningInventory(catalog);
 }
 
 export const openingPreview = query({

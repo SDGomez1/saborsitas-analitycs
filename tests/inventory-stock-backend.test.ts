@@ -346,3 +346,50 @@ test("coordinated sync is idempotent and a current-day report never claims full-
     ).toBe(localTime("2026-12-04", "16"));
   });
 });
+
+test("opening catalog skips repeated sales without losing aliases or ambiguous codes", async () => {
+  const { t, owner, businessId } = await setup();
+  await t.run(async (ctx) => {
+    const generation = await ctx.db.insert("imports", {
+      businessId,
+      filename: "history.xlsx",
+      size: 1,
+      objectKey: "key",
+      source: "upload",
+      status: "published",
+      createdAt: Date.now(),
+    });
+    await ctx.db.patch(businessId, { activeImportId: generation });
+    for (let ordinal = 0; ordinal < 12001; ordinal++) {
+      await ctx.db.insert("facts", {
+        businessId,
+        generation,
+        ordinal,
+        day: "2026-11-01",
+        kind: "product",
+        data: { key: "A", label: "La Diva", warehouse: "Local" },
+      });
+    }
+    for (const [key, label, warehouse] of [
+      ["A", "Diva", "Local"],
+      ["B", "La Diva", "Local"],
+      ["C", "La Tóxica", "Other"],
+      ["D", "La Tóxica", "Local"],
+    ])
+      await ctx.db.insert("facts", {
+        businessId,
+        generation,
+        ordinal: 12002,
+        day: "2026-11-01",
+        kind: "product",
+        data: { key, label, warehouse },
+      });
+  });
+  const rows = await owner.query(api.inventory.openingPreview, { businessId });
+  expect(rows.find((row: any) => row.name === "Diva")?.status).toBe(
+    "ambiguous",
+  );
+  expect(rows.find((row: any) => row.name === "Tóxica")?.product?.code).toBe(
+    "D",
+  );
+}, 15000);
