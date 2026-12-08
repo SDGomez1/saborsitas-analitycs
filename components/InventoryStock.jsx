@@ -9,6 +9,8 @@ import { Label } from "./ui/label";
 import { Card } from "./ui/card";
 import { NativeSelect } from "./ui/native-select";
 import { Boxes, PackagePlus, CircleAlert, PackageX } from "lucide-react";
+import ProductSortHeader from "./ProductSortHeader";
+import { sortProductRows } from "../lib/product-sort.mjs";
 
 const number = (value) =>
   value == null
@@ -463,6 +465,328 @@ function StockMetrics({ data }) {
   );
 }
 
+function StockTable({ data }) {
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState("all");
+  const [sort, setSort] = useState({ key: "name", direction: "asc" });
+  const normalize = (value) =>
+    value
+      .normalize("NFD")
+      .replace(/\p{M}/gu, "")
+      .toLocaleLowerCase("es")
+      .trim();
+  const rows = sortProductRows(
+    data.stock.products
+      .filter((row) => {
+        if (!normalize(`${row.name} ${row.code}`).includes(normalize(search)))
+          return false;
+        if (filter === "counted") return row.available !== null;
+        if (filter === "positive")
+          return row.available !== null && row.available > 0;
+        if (filter === "empty") return row.available === 0;
+        if (filter === "negative")
+          return row.available !== null && row.available < 0;
+        if (filter === "uncounted") return !row.count;
+        if (filter === "incoming") return row.incoming > 0;
+        return true;
+      })
+      .map((row) => ({
+        ...row,
+        initial: row.count?.quantity ?? null,
+        daysRemaining: data.stale || data.hasReview ? null : row.daysRemaining,
+        suggested: data.stale || data.hasReview ? null : row.suggested,
+      })),
+    sort,
+  );
+  const columns = [
+    ["name", "Producto"],
+    ["available", "Saldo actual"],
+    ["initial", "Conteo inicial"],
+    ["received", "Recibido"],
+    ["sold", "Vendido / consumido"],
+    ["adjustments", "Ajustes"],
+    ["incoming", "Por ingresar"],
+    ["daysRemaining", "Días restantes"],
+    ["suggested", "Sugerido"],
+  ];
+  return (
+    <Card
+      className="cloud-card min-w-0 p-4! sm:p-6!"
+      aria-label="Inventario por producto"
+    >
+      <h3>Inventario actual en {data.settings.warehouse}</h3>
+      <p>
+        Conteo inicial + recibido − vendido / consumido + ajustes = saldo
+        estimado al {date(data.through)}.
+      </p>
+      {(data.stale || data.hasReview) && (
+        <p role="status" className="mt-2 text-sm">
+          Saldo provisional: hay datos pendientes de actualizar o revisar.
+        </p>
+      )}
+      <details className="mt-2 text-sm">
+        <summary className="cursor-pointer py-2">
+          Cómo se calcula la reposición
+        </summary>
+        <p>
+          Entradas y salidas desde el último conteo. Reposición: demanda diaria
+          de los últimos 28 días hasta el corte, con cobertura verificada ×{" "}
+          {data.settings.targetDays} días, menos saldo y entradas pendientes.
+          Las unidades sugeridas son unidades Vendty, no cajas.
+        </p>
+      </details>
+      {!!data.stock.unmapped.length && (
+        <p role="alert">
+          Faltan {data.stock.unmapped.length} equivalencias. Completa los
+          productos pendientes para obtener sugerencias.
+        </p>
+      )}
+      <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div>
+          <Label htmlFor="inventory-search">Buscar producto o código</Label>
+          <Input
+            id="inventory-search"
+            type="search"
+            className="h-11"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Nombre o código"
+          />
+        </div>
+        <div>
+          <Label htmlFor="inventory-filter">Mostrar</Label>
+          <NativeSelect
+            id="inventory-filter"
+            className="h-11"
+            value={filter}
+            onChange={(event) => setFilter(event.target.value)}
+          >
+            <option value="all">Todos los productos</option>
+            <option value="counted">Con conteo registrado</option>
+            <option value="positive">Con saldo positivo</option>
+            <option value="empty">Saldo en cero</option>
+            <option value="negative">Saldo negativo</option>
+            <option value="uncounted">Sin conteo inicial</option>
+            <option value="incoming">Con entradas pendientes</option>
+          </NativeSelect>
+        </div>
+        <div>
+          <Label htmlFor="inventory-sort">Ordenar por</Label>
+          <NativeSelect
+            id="inventory-sort"
+            className="h-11"
+            value={sort.key}
+            onChange={(event) => setSort({ ...sort, key: event.target.value })}
+          >
+            {columns.map(([key, label]) => (
+              <option key={key} value={key}>
+                {label}
+              </option>
+            ))}
+          </NativeSelect>
+        </div>
+        <div>
+          <Label htmlFor="inventory-direction">Orden</Label>
+          <NativeSelect
+            id="inventory-direction"
+            className="h-11"
+            value={sort.direction}
+            onChange={(event) =>
+              setSort({ ...sort, direction: event.target.value })
+            }
+          >
+            <option value="asc">
+              {sort.key === "name" ? "A → Z" : "Menor a mayor"}
+            </option>
+            <option value="desc">
+              {sort.key === "name" ? "Z → A" : "Mayor a menor"}
+            </option>
+          </NativeSelect>
+        </div>
+      </div>
+      <div className="my-3 flex flex-wrap items-center justify-between gap-2">
+        <p role="status" className="text-sm">
+          {rows.length} de {data.stock.products.length} productos. Las tarjetas
+          resumen no cambian con los filtros.
+        </p>
+        {(search ||
+          filter !== "all" ||
+          sort.key !== "name" ||
+          sort.direction !== "asc") && (
+          <Button
+            variant="outline"
+            className="min-h-11"
+            onClick={() => {
+              setSearch("");
+              setFilter("all");
+              setSort({ key: "name", direction: "asc" });
+            }}
+          >
+            Restablecer vista
+          </Button>
+        )}
+      </div>
+      <ul
+        className="grid gap-3 md:hidden"
+        aria-label="Inventario por producto en móvil"
+      >
+        {rows.map((row) => (
+          <li key={row.code} className="min-w-0 rounded-xl border p-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h4 className="font-semibold wrap-anywhere">{row.name}</h4>
+                <p className="text-xs text-muted-foreground wrap-anywhere">
+                  {row.code}
+                </p>
+              </div>
+              <div className="shrink-0 text-right">
+                <span className="text-xs text-muted-foreground">Saldo</span>
+                <strong className="block text-2xl tabular-nums">
+                  {number(row.available)}
+                </strong>
+              </div>
+            </div>
+            <p className="mt-2 text-xs">
+              {!row.count
+                ? "Falta conteo inicial"
+                : row.available < 0
+                  ? "Saldo negativo: revisar movimientos"
+                  : row.gaps.length
+                    ? "Faltan reportes de ventas"
+                    : !row.reliable || data.stale || data.hasReview
+                      ? "Saldo provisional"
+                      : "Saldo calculado"}
+            </p>
+            <dl className="mt-3 grid grid-cols-3 gap-3 text-sm">
+              {[
+                ["Inicial", row.initial],
+                ["Recibido", row.received],
+                ["Vendido", row.sold],
+              ].map(([label, value]) => (
+                <div key={label}>
+                  <dt className="text-xs text-muted-foreground">{label}</dt>
+                  <dd className="font-medium tabular-nums">{number(value)}</dd>
+                </div>
+              ))}
+            </dl>
+            <details className="mt-2 border-t">
+              <summary className="cursor-pointer py-3 text-sm font-medium">
+                Ver movimientos y reposición
+              </summary>
+              <dl className="grid grid-cols-2 gap-3 text-sm">
+                {[
+                  [
+                    "Fecha del conteo",
+                    row.count ? date(row.count.at) : "Sin conteo",
+                  ],
+                  ["Ajustes", number(row.adjustments)],
+                  ["Consumo interno", number(row.internal)],
+                  ["Devuelto", number(row.returned)],
+                  ["Por ingresar", number(row.incoming)],
+                  ["Días restantes", number(row.daysRemaining)],
+                  ["Sugerido", number(row.suggested)],
+                  ["Costo compra", money(row.purchaseUnitCost)],
+                  ["Costo Vendty", money(row.vendtyUnitCost)],
+                ].map(([label, value]) => (
+                  <div className="min-w-0" key={label}>
+                    <dt className="text-xs text-muted-foreground">{label}</dt>
+                    <dd className="wrap-anywhere">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </details>
+          </li>
+        ))}
+      </ul>
+      <div className="hidden overflow-x-auto md:block">
+        <table className="mt-4 w-full text-left text-sm">
+          <caption className="sr-only">Inventario por producto</caption>
+          <thead>
+            <tr>
+              {columns.map(([key, label]) => (
+                <ProductSortHeader
+                  key={key}
+                  column={key}
+                  sort={sort}
+                  onSort={setSort}
+                >
+                  {label}
+                </ProductSortHeader>
+              ))}
+              <th scope="col" className="p-2">
+                Costo compra / Vendty
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.code} className="border-t">
+                <th scope="row" className="p-2 font-normal">
+                  {row.name}
+                  <br />
+                  <small>
+                    {row.code} ·{" "}
+                    {!row.count
+                      ? "Falta conteo inicial"
+                      : row.gaps.length
+                        ? "Faltan reportes de ventas"
+                        : !row.reliable
+                          ? "Saldo incompleto"
+                          : "Saldo calculado"}
+                  </small>
+                  {row.available < 0 && (
+                    <p>Saldo negativo: revisar conteos y movimientos.</p>
+                  )}
+                </th>
+                <td className="p-2 text-lg font-semibold">
+                  {number(row.available)}
+                </td>
+                <td className="p-2">
+                  {number(row.count?.quantity)}
+                  {row.count && (
+                    <>
+                      <br />
+                      <small>{date(row.count.at)}</small>
+                    </>
+                  )}
+                </td>
+                <td className="p-2">{number(row.received)}</td>
+                <td className="p-2">
+                  {number(row.sold)}
+                  <br />
+                  <small>
+                    Interno: {number(row.internal)} · Devuelto:{" "}
+                    {number(row.returned)}
+                  </small>
+                </td>
+                <td className="p-2">{number(row.adjustments)}</td>
+                <td className="p-2">{number(row.incoming)}</td>
+                <td className="p-2">
+                  {number(
+                    data.stale || data.hasReview ? null : row.daysRemaining,
+                  )}
+                </td>
+                <td className="p-2">
+                  {number(data.stale || data.hasReview ? null : row.suggested)}
+                </td>
+                <td className="p-2">
+                  {money(row.purchaseUnitCost)} / {money(row.vendtyUnitCost)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {!rows.length && <p>No hay productos que coincidan con los filtros.</p>}
+      <p className="mt-3 text-sm">
+        Costos de producto sin repartir envío ni impuestos. Las cajas con varios
+        productos no reciben un costo unitario arbitrario. Una sugerencia vacía
+        requiere cobertura de ventas, conteo, equivalencias y datos recientes.
+      </p>
+    </Card>
+  );
+}
+
 export default function InventoryStock({ businessId }) {
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
@@ -493,6 +817,7 @@ export default function InventoryStock({ businessId }) {
   return (
     <div className="grid gap-5">
       <StockMetrics data={data} />
+      {data.stock && <StockTable data={data} />}
       <Card className="cloud-card p-6!">
         <h2>Existencias y reposición</h2>
         <p>
@@ -560,128 +885,6 @@ export default function InventoryStock({ businessId }) {
               <p>
                 Aplica el conteo base y sincroniza Gmail y ventas. El saldo
                 aparecerá cuando ambas fuentes tengan una fecha de corte.
-              </p>
-            </Card>
-          )}
-          {data.stock && (
-            <Card className="cloud-card p-6!">
-              <h3>Inventario actual en {data.settings.warehouse}</h3>
-              <p>
-                Conteo inicial + recibido − vendido / consumido + ajustes =
-                saldo estimado al {date(data.through)}.
-              </p>
-              <p>
-                Entradas y salidas desde el último conteo. Reposición: demanda
-                diaria de los últimos 28 días hasta el corte, con cobertura
-                verificada × {data.settings.targetDays} días, menos saldo y
-                entradas pendientes. Las unidades sugeridas son unidades Vendty,
-                no cajas.
-              </p>
-              {!!data.stock.unmapped.length && (
-                <p role="alert">
-                  Faltan {data.stock.unmapped.length} equivalencias. Completa
-                  los productos pendientes para obtener sugerencias.
-                </p>
-              )}
-              <div className="overflow-x-auto">
-                <table className="mt-4 w-full text-left text-sm">
-                  <caption className="sr-only">Inventario por producto</caption>
-                  <thead>
-                    <tr>
-                      {[
-                        "Producto",
-                        "Saldo actual",
-                        "Conteo inicial",
-                        "Recibido",
-                        "Vendido / consumido",
-                        "Ajustes",
-                        "Por ingresar",
-                        "Días restantes",
-                        "Sugerido",
-                        "Costo compra / Vendty",
-                      ].map((label) => (
-                        <th key={label} className="p-2">
-                          {label}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.stock.products.map((row) => (
-                      <tr key={row.code} className="border-t">
-                        <th scope="row" className="p-2 font-normal">
-                          {row.name}
-                          <br />
-                          <small>
-                            {row.code} ·{" "}
-                            {!row.count
-                              ? "Falta conteo inicial"
-                              : row.gaps.length
-                                ? "Faltan reportes de ventas"
-                                : !row.reliable
-                                  ? "Saldo incompleto"
-                                  : "Saldo calculado"}
-                          </small>
-                          {row.available < 0 && (
-                            <p>
-                              Saldo negativo: revisar conteos y movimientos.
-                            </p>
-                          )}
-                        </th>
-                        <td className="p-2 text-lg font-semibold">
-                          {number(row.available)}
-                        </td>
-                        <td className="p-2">
-                          {number(row.count?.quantity)}
-                          {row.count && (
-                            <>
-                              <br />
-                              <small>{date(row.count.at)}</small>
-                            </>
-                          )}
-                        </td>
-                        <td className="p-2">{number(row.received)}</td>
-                        <td className="p-2">
-                          {number(row.sold)}
-                          <br />
-                          <small>
-                            Interno: {number(row.internal)} · Devuelto:{" "}
-                            {number(row.returned)}
-                          </small>
-                        </td>
-                        <td className="p-2">{number(row.adjustments)}</td>
-                        <td className="p-2">{number(row.incoming)}</td>
-                        <td className="p-2">
-                          {number(
-                            data.stale || data.hasReview
-                              ? null
-                              : row.daysRemaining,
-                          )}
-                        </td>
-                        <td className="p-2">
-                          {number(
-                            data.stale || data.hasReview ? null : row.suggested,
-                          )}
-                        </td>
-                        <td className="p-2">
-                          {money(row.purchaseUnitCost)} /{" "}
-                          {money(row.vendtyUnitCost)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              {!data.stock.products.length && (
-                <p>
-                  Guarda las equivalencias y los conteos iniciales para empezar.
-                </p>
-              )}
-              <p className="mt-3 text-sm">
-                Costos de producto sin repartir envío ni impuestos. Las cajas
-                con varios productos no reciben un costo unitario arbitrario.
-                Una sugerencia vacía requiere cobertura de ventas, conteo,
-                equivalencias y datos recientes.
               </p>
             </Card>
           )}
