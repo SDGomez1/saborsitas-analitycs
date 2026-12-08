@@ -133,6 +133,19 @@ test("missing counts, mappings, or report coverage prevent confident replenishme
   );
 });
 
+test("unmapped purchases superseded by physical counts do not invalidate the current balance", () => {
+  const result = buildStock(
+    input({
+      events: [count(10, "2026-12-03")],
+      mappings: [],
+      purchases: [purchase("2026-12-01T12:00:00")],
+    }),
+  );
+  assert.equal(result.unmapped.length, 0);
+  assert.equal(result.products[0].available, 7);
+  assert.equal(result.products[0].reliable, true);
+});
+
 test("demand includes consumption, suggestions deduct incoming units and bundles do not invent cost splits", () => {
   const row = buildStock(
     input({

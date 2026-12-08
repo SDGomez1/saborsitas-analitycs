@@ -269,6 +269,16 @@ test("stock follows only the active sales generation and the common Gmail/sales 
     (await owner.query(api.inventory.dashboard, { businessId, refresh: 1 }))
       .stock?.products[0].available,
   ).toBe(13);
+  await t.run(async (ctx) => {
+    const settings = await ctx.db.query("inventorySettings").first();
+    await ctx.db.patch(settings!._id, { salesThrough: undefined });
+  });
+  const historical = await owner.query(api.inventory.dashboard, {
+    businessId,
+    refresh: 2,
+  });
+  expect(historical.through).toBe(localTime("2026-12-04"));
+  expect(historical.stock?.products[0].available).toBe(20);
 });
 
 test("coordinated sync is idempotent and a current-day report never claims full-day coverage", async () => {

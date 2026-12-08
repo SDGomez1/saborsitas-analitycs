@@ -4,7 +4,7 @@ import { internal } from "./_generated/api";
 import { requireBusiness } from "./access";
 import { queueInventorySync } from "./vendty";
 import { buildStock, localTime, variantKey } from "../lib/inventory-stock.mjs";
-import { businessDay } from "../lib/vendty-schedule.mjs";
+import { addDays, businessDay } from "../lib/vendty-schedule.mjs";
 import {
   matchOpeningInventory,
   openingDay,
@@ -249,14 +249,16 @@ export const sync = mutation({
 
 async function openingMatches(ctx: any, business: any, warehouse: string) {
   if (!business.activeImportId) return matchOpeningInventory([]);
-  const facts = await bounded(
-    ctx.db
-      .query("facts")
-      .withIndex("by_generation_kind_day", (q: any) =>
-        q.eq("generation", business.activeImportId).eq("kind", "product"),
-      ),
-    12000,
-  );
+  const facts = await ctx.db
+    .query("facts")
+    .withIndex("by_generation_kind_day", (q: any) =>
+      q.eq("generation", business.activeImportId).eq("kind", "product"),
+    )
+    .take(12001);
+  if (facts.length > 12000)
+    throw new ConvexError(
+      "El catálogo excede el límite de consulta. No se asignan coincidencias parciales.",
+    );
   return matchOpeningInventory(
     facts
       .filter((row: any) => row.data.warehouse === warehouse)
@@ -395,10 +397,20 @@ export const dashboard = query({
         .withIndex("by_business", (q) => q.eq("businessId", businessId)),
       5000,
     );
-    const through =
-      settings?.salesThrough && gmail?.lastSyncAt
+    const salesThrough =
+      settings?.salesThrough ??
+      (ledger?.ranges.length
         ? Math.min(
-            settings.salesThrough,
+            Date.now(),
+            Math.max(
+              ...ledger.ranges.map((range) => localTime(addDays(range.to, 1))),
+            ),
+          )
+        : null);
+    const through =
+      salesThrough && gmail?.lastSyncAt
+        ? Math.min(
+            salesThrough,
             Math.floor(gmail.lastSyncAt / 3600000) * 3600000,
           )
         : null;
