@@ -1343,6 +1343,101 @@
 .cloud-card [data-slot="alert-description"] {
   color: inherit;
 }
+.inventory-desktop-scroll {
+  max-height: 70vh;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  scrollbar-gutter: stable;
+}
+.inventory-desktop-scroll:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+}
+.inventory-desktop-table {
+  min-width: 1240px;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+.inventory-desktop-table th,
+.inventory-desktop-table td {
+  padding: 16px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+.inventory-desktop-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--muted);
+  vertical-align: middle;
+  white-space: normal;
+  font-size: 12px;
+  font-weight: 600;
+}
+.inventory-desktop-table th:first-child {
+  position: sticky;
+  left: 0;
+  min-width: 240px;
+  max-width: 280px;
+  border-right: 1px solid var(--border);
+}
+.inventory-desktop-table thead th:first-child {
+  z-index: 3;
+}
+.inventory-desktop-table tbody th {
+  z-index: 1;
+}
+.inventory-desktop-table tbody tr > * {
+  background: var(--card);
+}
+.inventory-desktop-table tbody tr:nth-child(even) > * {
+  background: color-mix(in srgb, var(--muted) 40%, var(--card));
+}
+.inventory-desktop-table tbody tr:hover > * {
+  background: var(--muted);
+}
+.inventory-desktop-table td,
+.inventory-desktop-table thead th:not(:first-child) {
+  text-align: right;
+}
+.inventory-desktop-table thead th:not(:first-child) .product-sort-button {
+  width: 100%;
+  justify-content: flex-end;
+  text-align: right;
+}
+.inventory-desktop-table small {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+}
+.inventory-product-name {
+  display: block;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.inventory-product-code,
+.inventory-product-status {
+  display: block;
+  margin-top: 4px;
+}
+.inventory-desktop-table .inventory-balance {
+  min-width: 110px;
+  border-right: 1px solid var(--border);
+  font-size: 22px;
+}
+.inventory-desktop-table td:not(:nth-child(3)) {
+  white-space: nowrap;
+}
+.inventory-cost {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+.inventory-cost + .inventory-cost {
+  margin-top: 6px;
+}
 .cloud-password-form [data-slot="alert"] {
   grid-column: 1/-1;
   margin: 0;

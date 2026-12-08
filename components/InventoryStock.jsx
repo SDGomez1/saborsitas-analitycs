@@ -700,8 +700,13 @@ function StockTable({ data }) {
           </li>
         ))}
       </ul>
-      <div className="hidden overflow-x-auto md:block">
-        <table className="mt-4 w-full text-left text-sm">
+      <div
+        className="inventory-desktop-scroll hidden md:block"
+        role="region"
+        aria-label="Tabla de inventario con desplazamiento"
+        tabIndex={0}
+      >
+        <table className="inventory-desktop-table w-full text-left text-sm">
           <caption className="sr-only">Inventario por producto</caption>
           <thead>
             <tr>
@@ -724,23 +729,24 @@ function StockTable({ data }) {
             {rows.map((row) => (
               <tr key={row.code} className="border-t">
                 <th scope="row" className="p-2 font-normal">
-                  {row.name}
-                  <br />
-                  <small>
-                    {row.code} ·{" "}
+                  <span className="inventory-product-name">{row.name}</span>
+                  <small className="inventory-product-code">{row.code}</small>
+                  <small className="inventory-product-status">
                     {!row.count
                       ? "Falta conteo inicial"
                       : row.gaps.length
                         ? "Faltan reportes de ventas"
-                        : !row.reliable
-                          ? "Saldo incompleto"
+                        : !row.reliable || data.stale || data.hasReview
+                          ? "Saldo provisional"
                           : "Saldo calculado"}
                   </small>
                   {row.available < 0 && (
                     <p>Saldo negativo: revisar conteos y movimientos.</p>
                   )}
                 </th>
-                <td className="p-2 text-lg font-semibold">
+                <td
+                  className={`inventory-balance p-2 text-lg font-semibold${row.available < 0 ? " text-destructive" : ""}`}
+                >
                   {number(row.available)}
                 </td>
                 <td className="p-2">
@@ -757,8 +763,9 @@ function StockTable({ data }) {
                   {number(row.sold)}
                   <br />
                   <small>
-                    Interno: {number(row.internal)} · Devuelto:{" "}
-                    {number(row.returned)}
+                    Interno: {number(row.internal)}
+                    <br />
+                    Devuelto: {number(row.returned)}
                   </small>
                 </td>
                 <td className="p-2">{number(row.adjustments)}</td>
@@ -772,7 +779,14 @@ function StockTable({ data }) {
                   {number(data.stale || data.hasReview ? null : row.suggested)}
                 </td>
                 <td className="p-2">
-                  {money(row.purchaseUnitCost)} / {money(row.vendtyUnitCost)}
+                  <span className="inventory-cost">
+                    <small>Compra</small>
+                    {money(row.purchaseUnitCost)}
+                  </span>
+                  <span className="inventory-cost">
+                    <small>Vendty</small>
+                    {money(row.vendtyUnitCost)}
+                  </span>
                 </td>
               </tr>
             ))}
