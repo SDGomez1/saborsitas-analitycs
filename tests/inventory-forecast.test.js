@@ -169,19 +169,35 @@ test("incoming packs offset demand only if they arrive inside the horizon", () =
   assert.equal(buildPurchaseForecast(data).products[0].suggested, 0);
 });
 
-test("unverified balances use zero at the cutoff without replacing the stored balance", () => {
+test("missing or negative balances use zero without replacing the stored balance", () => {
+  for (const change of [
+    (data) => {
+      data.context.events = [];
+    },
+    (data) => {
+      data.context.events[0].at = localTime("2026-11-01");
+    },
+  ]) {
+    const data = input();
+    change(data);
+    const before = JSON.stringify(data);
+    const row = buildPurchaseForecast(data).products[0];
+    assert.equal(row.suggested, 6);
+    assert.equal(row.stockUsed, 0);
+    assert.equal(row.stockAssumedZero, true);
+    assert.ok(row.projection);
+    assert.deepEqual(row.reasons, []);
+    assert.equal(JSON.stringify(data), before);
+  }
+});
+
+test("sync status, review and unmapped purchases do not replace a calculated balance with zero", () => {
   for (const change of [
     (data) => {
       data.context.stale = true;
     },
     (data) => {
       data.context.hasReview = true;
-    },
-    (data) => {
-      data.context.events = [];
-    },
-    (data) => {
-      data.context.events[0].at = localTime("2026-11-01");
     },
     (data) => {
       data.context.purchases = [
@@ -197,15 +213,59 @@ test("unverified balances use zero at the cutoff without replacing the stored ba
   ]) {
     const data = input();
     change(data);
-    const before = JSON.stringify(data);
-    const row = buildPurchaseForecast(data).products[0];
-    assert.equal(row.suggested, 6);
-    assert.equal(row.stockUsed, 0);
-    assert.equal(row.stockAssumedZero, true);
-    assert.ok(row.projection);
-    assert.deepEqual(row.reasons, []);
-    assert.equal(JSON.stringify(data), before);
+    const result = buildPurchaseForecast(data);
+    assert.equal(result.products[0].stockUsed, 1);
+    assert.equal(result.products[0].suggested, 5);
+    assert.equal(result.products[0].stockAssumedZero, false);
+    assert.ok(result.warnings.length);
   }
+});
+
+test("purchase planning uses the latest base count plus only subsequent receipts, sales and adjustments", () => {
+  const data = input();
+  data.context.stale = true;
+  data.context.hasReview = true;
+  data.context.ranges = [{ from: "2026-10-01", to: "2026-11-27" }];
+  data.context.events = [
+    { ...data.context.events[0], quantity: 100, at: localTime("2026-11-01") },
+    { ...data.context.events[0], quantity: 6, at: localTime("2026-11-28") },
+    {
+      ...data.context.events[0],
+      kind: "adjustment",
+      quantity: 100,
+      at: localTime("2026-11-27"),
+    },
+    {
+      ...data.context.events[0],
+      kind: "adjustment",
+      quantity: -1,
+      at: localTime("2026-11-29", "16"),
+    },
+  ];
+  data.context.mappings = [
+    { key: variantKey("Caja", ""), components: [{ code: "AAG_01", units: 1 }] },
+  ];
+  data.context.purchases = [
+    ["2026-11-26", 100],
+    ["2026-11-28", 2],
+    ["2026-11-30", 1],
+  ].map(([day, quantity]) => ({
+    status: "received",
+    order: {
+      confirmedAt: `${day}T20:00:00`,
+      items: [{ name: "Caja", options: "", quantity, totalCents: 1000 }],
+    },
+  }));
+  const before = JSON.stringify(data);
+  const result = buildPurchaseForecast(data);
+  const row = result.products[0];
+  assert.equal(row.available, 3);
+  assert.equal(row.stockUsed, 3);
+  assert.equal(row.stockAssumedZero, false);
+  assert.equal(row.incoming, 1);
+  assert.equal(row.projection.demand, 6);
+  assert.equal(row.suggested, 2);
+  assert.equal(JSON.stringify(data), before);
 });
 
 test("recent sales gaps are disclosed and do not erase a verified count taken after the gap", () => {

@@ -234,7 +234,7 @@ test("new sales revisions, inventory edits and revoked access during download in
   }
 });
 
-test("stale production inputs produce a labeled zero-stock estimate without changing inventory", async () => {
+test("stale production inputs retain calculated stock without changing inventory", async () => {
   const { t, owner, businessId } = await setup();
   await t.run(async (ctx) => {
     const gmail = await ctx.db.query("gmailConnections").first();
@@ -244,12 +244,12 @@ test("stale production inputs produce a labeled zero-stock estimate without chan
     businessId,
   });
   expect(result.products[0].projection.demand).toBe(6);
-  expect(result.products[0].suggested).toBe(6);
+  expect(result.products[0].suggested).toBe(5);
   expect(result.products[0].available).toBe(1);
-  expect(result.products[0].stockUsed).toBe(0);
-  expect(result.products[0].stockAssumedZero).toBe(true);
+  expect(result.products[0].stockUsed).toBe(1);
+  expect(result.products[0].stockAssumedZero).toBe(false);
   expect(result.blockedCount).toBe(0);
-  expect(result.assumedStockCount).toBe(1);
+  expect(result.assumedStockCount).toBe(0);
   const event = await t.run((ctx) => ctx.db.query("inventoryEvents").first());
   expect(event?.quantity).toBe(1);
 });

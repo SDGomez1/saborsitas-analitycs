@@ -66,7 +66,7 @@ export default function InventoryForecast({ businessId }) {
         ...(purchaseRows.some((row) => row.stockAssumedZero)
           ? [
               "",
-              `Saldo asumido: 0 unidades al corte del ${date(result.through)} para los productos sin saldo verificado:`,
+              `Saldo asumido: 0 unidades al corte del ${date(result.through)} para los productos sin saldo calculado válido:`,
               ...purchaseRows
                 .filter((row) => row.stockAssumedZero)
                 .map((row) => `${formatProductName(row.name)} (${row.code})`),
@@ -206,9 +206,9 @@ export default function InventoryForecast({ businessId }) {
           {result.assumedStockCount > 0 && (
             <p className="mt-3 rounded-md bg-muted p-3 text-sm">
               Usamos <strong>0 unidades al corte</strong> en{" "}
-              {result.assumedStockCount} productos sin saldo verificado. Las
-              cantidades de compra son estimadas; no se modifica el inventario
-              registrado.
+              {result.assumedStockCount} productos sin saldo calculado válido.
+              Las cantidades de compra son estimadas; no se modifica el
+              inventario registrado.
             </p>
           )}
           {result.blockedCount > 0 && (
@@ -269,7 +269,7 @@ export default function InventoryForecast({ businessId }) {
                     <span className="block text-xs text-muted-foreground">
                       {row.stockAssumedZero
                         ? "0 asumido al corte"
-                        : "Verificado al corte"}
+                        : "Calculado al corte"}
                     </span>
                   </TableCell>
                   <TableCell className="text-right font-semibold">
@@ -302,8 +302,12 @@ export default function InventoryForecast({ businessId }) {
               <p>
                 Compra = ventas esperadas + reserva − saldo usado − entradas
                 previstas. Se redondea hacia arriba a unidades individuales,
-                nunca a cajas. Cuando el saldo no está verificado, se usa 0 en
-                la fecha de corte.
+                nunca a cajas. El saldo usado es el conteo base más entradas,
+                menos ventas y consumo, más ajustes posteriores al conteo, hasta
+                la fecha de corte. Si no hay conteo base o el saldo es negativo,
+                se usa 0 para esta estimación. Los datos pendientes de
+                sincronización o revisión no reemplazan un saldo calculado por
+                cero.
               </p>
               {result.warnings?.map((warning) => (
                 <p key={warning}>{warning}</p>
