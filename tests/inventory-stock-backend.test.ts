@@ -38,7 +38,7 @@ async function setup() {
   return { t, owner, businessId };
 }
 
-test("Friday closing inventory is owned, report-matched, idempotent and subtracts only subsequent movements", async () => {
+test("December 7 closing inventory is owned, report-matched, idempotent and subtracts only subsequent movements", async () => {
   vi.setSystemTime(new Date("2026-12-08T21:15:00Z"));
   const { t, owner, businessId } = await setup();
   await t.run(async (ctx) => {
@@ -65,8 +65,8 @@ test("Friday closing inventory is owned, report-matched, idempotent and subtract
       lastSyncAt: localTime("2026-12-08", "15"),
     });
     for (const [index, [day, quantity, warehouse, key, label]] of [
-      ["2026-12-04", 9, "Local", "A", "La Diva"],
-      ["2026-12-05", 1, "Local", "A", "La Diva"],
+      ["2026-12-07", 9, "Local", "A", "La Diva"],
+      ["2026-12-08", 1, "Local", "A", "La Diva"],
       ["2026-12-06", 1, "Other", "T", "La Tóxica"],
     ].entries()) {
       await ctx.db.insert("facts", {
@@ -112,16 +112,23 @@ test("Friday closing inventory is owned, report-matched, idempotent and subtract
   expect(
     data.stock?.products.find((row: any) => row.code === "A"),
   ).toMatchObject({
-    available: 1,
+    available: 6,
     sold: 1,
-    count: { quantity: 2, at: localTime("2026-12-05") },
+    count: { quantity: 7, at: localTime("2026-12-08") },
+  });
+  vi.setSystemTime(new Date("2026-12-09T21:15:00Z"));
+  await t.run(async ctx => {
+    const settings = await ctx.db.query("inventorySettings").first();
+    const gmail = await ctx.db.query("gmailConnections").first();
+    await ctx.db.patch(settings!._id, {salesThrough:localTime("2026-12-09", "15")});
+    await ctx.db.patch(gmail!._id, {lastSyncAt:localTime("2026-12-09", "15")});
   });
   await owner.mutation(api.inventory.recordEvent, {
     businessId,
     code: "A",
     kind: "count",
     quantity: 7,
-    day: "2026-12-07",
+    day: "2026-12-09",
     reason: "Nuevo conteo",
     requestId: "newer-count-00001",
   });
@@ -131,6 +138,21 @@ test("Friday closing inventory is owned, report-matched, idempotent and subtract
       await owner.query(api.inventory.dashboard, { businessId, refresh: 1 })
     ).stock?.products.find((row: any) => row.code === "A")?.available,
   ).toBe(7);
+});
+
+test("counted products keep their catalog names without recent sales", async () => {
+  const {t, owner, businessId} = await setup();
+  await t.run(async ctx => {
+    const generation = await ctx.db.insert("imports", {businessId, filename:"sales.xlsx", size:1, objectKey:"key", source:"upload", status:"published", createdAt:Date.now()});
+    await ctx.db.patch(businessId, {activeImportId:generation});
+    const settings = await ctx.db.query("inventorySettings").first();
+    await ctx.db.patch(settings!._id, {salesThrough:localTime("2026-12-04", "15")});
+    for (const [ordinal, warehouse, label] of [[0, "Other", "Other product"], [1, "Local", "La Luchona"]] as const)
+      await ctx.db.insert("facts", {businessId, generation, ordinal, day:"2026-08-27", kind:"product", data:{kind:"product", key:"aag_05", label, warehouse, day:"2026-08-27", hour:"12", quantity:4, returned:0, cost:"0"}});
+  });
+  await owner.mutation(api.inventory.recordEvent, {businessId, code:"aag_05", kind:"count", quantity:3, day:"2026-12-04", reason:"Physical count", requestId:"luchona-count-001"});
+  const data = await owner.query(api.inventory.dashboard, {businessId, refresh:0});
+  expect(data.stock?.products.find(row => row.code === "aag_05")).toMatchObject({name:"La Luchona", available:3, sold:0});
 });
 
 test("inventory writes require ownership and reject duplicate counts, invalid values and stale mappings", async () => {

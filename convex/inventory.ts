@@ -369,7 +369,7 @@ export const applyOpeningInventory = mutation({
         kind: "count",
         quantity: row.quantity,
         at,
-        reason: "Inventario físico al cierre del 4 de diciembre de 2026",
+        reason: `Inventario físico al cierre del ${openingDay}`,
         requestId,
         createdAt: Date.now(),
         userId: business.ownerId,
@@ -557,6 +557,14 @@ export const dashboard = query({
             targetDays: settings.targetDays,
           })
         : null;
+    if (stock && business.activeImportId && settings)
+      for (const product of stock.products) {
+        if (product.name !== product.code) continue;
+        const fact = await ctx.db.query("facts").withIndex("by_generation_product_catalog", q =>
+          q.eq("generation", business.activeImportId!).eq("kind", "product").eq("data.warehouse", settings.warehouse).eq("data.key", product.code),
+        ).first();
+        if (typeof fact?.data.label === "string") product.name = fact.data.label;
+      }
     if (stock && (stale || hasReview))
       for (const product of stock.products) {
         product.suggested = null;
