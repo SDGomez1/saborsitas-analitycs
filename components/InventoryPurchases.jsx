@@ -5,6 +5,8 @@ import { Activity, useState } from "react";
 import InventoryDashboard from "./InventoryDashboard.jsx";
 import InventoryStock from "./InventoryStock.jsx";
 import InventoryForecast from "./InventoryForecast.jsx";
+import DateRangePicker from "./DateRangePicker.jsx";
+import { validateInventoryRange } from "../lib/inventory-insights.mjs";
 import { api } from "../convex/_generated/api";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -32,14 +34,50 @@ const money = new Intl.NumberFormat("es-CO", {
 const amount = (cents) => money.format(cents / 100);
 
 function InventoryOrderList({ businessId }) {
-  const summary = useQuery(api.inventoryPurchases.dashboard, { businessId });
+  const [selection, setSelection] = useState({});
+  const [error, setError] = useState("");
+  const summary = useQuery(api.inventoryPurchases.dashboard, { businessId, ...selection });
+  const dates = { from: selection.from ?? summary?.from, to: selection.to ?? summary?.to };
   const { results, status, loadMore } = usePaginatedQuery(
     api.inventoryPurchases.list,
-    { businessId },
+    dates.from && dates.to ? { businessId, ...dates } : "skip",
     { initialNumItems: 20 },
   );
+  function apply(dates) {
+    try {
+      validateInventoryRange(dates.from, dates.to);
+      setSelection(dates);
+      setError("");
+    } catch (failure) {
+      setError(failure.message);
+    }
+  }
   return (
     <div className="space-y-4">
+      <section className="summary-controls" aria-label="Período de compras por pedido">
+        <div className="summary-controls-main">
+          <DateRangePicker
+            from={dates.from}
+            to={dates.to}
+            firstDay={summary?.firstDay}
+            lastDay={summary?.lastDay}
+            annualPresets
+            disabled={!summary}
+            onChange={apply}
+          />
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              setSelection({});
+              setError("");
+            }}
+          >
+            Últimos 90 días registrados
+          </Button>
+        </div>
+        {error && <p role="alert">{error}</p>}
+      </section>
       <section
         className="cloud-metrics restaurant-metrics"
         aria-label="Resumen de compras"
@@ -82,7 +120,7 @@ function InventoryOrderList({ businessId }) {
       </section>
       {summary ? (
         <p className="text-sm text-muted-foreground">
-          Resumen de los últimos 90 días registrados: {formatDay(summary.from)}{" "}
+          Período consultado: {formatDay(summary.from)}{" "}
           – {formatDay(summary.to)}.
         </p>
       ) : (
@@ -93,18 +131,19 @@ function InventoryOrderList({ businessId }) {
         <p role="status">
           Hay pedidos por revisar; no se incluyen en las métricas ni en las
           entradas de inventario.
+          Los correos sin fecha de confirmación quedan fuera del período.
         </p>
       )}
       <Card className="cloud-card p-6!">
         <h2>Pedidos recibidos</h2>
-        <p>Por orden de importación, del más reciente al más antiguo.</p>
+        <p>Por fecha de confirmación del proveedor, del más reciente al más antiguo.</p>
       </Card>
       {status === "LoadingFirstPage" ? (
         <p role="status">Consultando compras de inventario…</p>
       ) : results.length === 0 ? (
         <Card className="cloud-card p-6!">
-          <h2>Todavía no hay compras de inventario</h2>
-          <p>Conecta Gmail o busca correos desde Conexiones.</p>
+          <h2>No hay compras de inventario en este período</h2>
+          <p>Amplía las fechas o busca correos desde Conexiones.</p>
         </Card>
       ) : (
         results.map((purchase) => (

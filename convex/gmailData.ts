@@ -36,7 +36,7 @@ export const saveConnection=internalMutation({
     if(previous) await ctx.db.delete(previous._id);
     const {userId,epoch,...fields}=args;
     const inventory=await ctx.db.query('inventorySettings').withIndex('by_business',q=>q.eq('businessId',args.businessId)).unique();
-    return await ctx.db.insert("gmailConnections",{...fields,status:"connected",query:`(has:attachment filename:xlsx) OR (${INVENTORY_QUERY})`,inventoryOrdersEnabled:true,initialSync:!inventory,attempts:0});
+    return await ctx.db.insert("gmailConnections",{...fields,status:"connected",query:INVENTORY_QUERY,inventoryOrdersEnabled:true,initialSync:!inventory,attempts:0});
   }
 });
 
@@ -49,7 +49,7 @@ export const claim=internalMutation({
   handler:async(ctx,{connectionId,lease})=>{
     const saved=await ctx.db.get(connectionId);
     if(!saved||saved.status==="reconnect"||(saved.syncLeaseUntil??0)>Date.now()) return null;
-    const upgrade=saved.inventoryOrdersEnabled?{}:{inventoryOrdersEnabled:true,query:`(${saved.query}) OR (${INVENTORY_QUERY})`,historyId:undefined,syncMode:undefined,pageToken:undefined,syncStartHistoryId:undefined,syncHistoryId:undefined};
+    const upgrade=saved.inventoryOrdersEnabled&&saved.query===INVENTORY_QUERY?{}:{inventoryOrdersEnabled:true,query:INVENTORY_QUERY,historyId:undefined,syncMode:undefined,pageToken:undefined,syncStartHistoryId:undefined,syncHistoryId:undefined};
     await ctx.db.patch(connectionId,{...upgrade,syncLeaseUntil:Date.now()+10*60*1000,syncLeaseToken:lease,status:"syncing"});
     return {...saved,...upgrade};
   }

@@ -58,13 +58,19 @@ test('received inventory is independent of sales, scoped to its owner and dedupl
   expect((await owner.query(api.inventoryPurchases.list, {businessId, paginationOpts:{numItems:20, cursor:null}})).page).toHaveLength(2);
 });
 
-test('legacy connections reset their cursor once without restricting existing coverage or losing Excel searches', async () => {
+test.each([
+  {inventoryOrdersEnabled:undefined, query:'has:attachment filename:xlsx'},
+  {inventoryOrdersEnabled:true, query:`(has:attachment filename:xlsx) OR (${INVENTORY_QUERY})`},
+])('existing connections restrict their query and reset old cursors once: $query', async legacy => {
   const {t, connectionId} = await setup();
-  await t.run(ctx => ctx.db.patch(connectionId, {inventoryOrdersEnabled:undefined, query:'has:attachment filename:xlsx', initialSync:false, historyId:'old', syncMode:'history', pageToken:'old-page'}));
+  await t.run(ctx => ctx.db.patch(connectionId, {...legacy, initialSync:false, historyId:'old', syncMode:'full', pageToken:'old-page', syncStartHistoryId:'old-start', syncHistoryId:'old-baseline'}));
   const first = await t.mutation(internal.gmailData.claim, {connectionId, lease:'first'});
-  expect(first).toMatchObject({inventoryOrdersEnabled:true, initialSync:false, query:`(has:attachment filename:xlsx) OR (${INVENTORY_QUERY})`});
-  expect(first?.historyId).toBeUndefined();
-  expect(first?.pageToken).toBeUndefined();
+  expect(first).toMatchObject({inventoryOrdersEnabled:true, initialSync:false, query:INVENTORY_QUERY});
+  const saved = await t.query(internal.gmailData.connection, {connectionId});
+  for (const field of ['historyId', 'pageToken', 'syncMode', 'syncStartHistoryId', 'syncHistoryId'] as const) {
+    expect(first?.[field]).toBeUndefined();
+    expect(saved?.[field]).toBeUndefined();
+  }
   await t.mutation(internal.gmailData.checkpoint, {connectionId, lease:'first', patch:{complete:true, historyId:'new'}});
   const second = await t.mutation(internal.gmailData.claim, {connectionId, lease:'second'});
   expect(second?.historyId).toBe('new');
@@ -74,28 +80,36 @@ test('legacy connections reset their cursor once without restricting existing co
   await expect(t.mutation(internal.inventoryPurchases.receive, {connectionId, lease:'second', messageId:'expired', orderNumber:'38622', order:parseInventoryOrder(sampleHtml, '38622')})).rejects.toThrow('expiró');
 });
 
-test('full and history sync ingest HTML bodies, isolate malformed emails and preserve Excel imports', async () => {
+test('full and history sync only ingest matching inventory confirmations and ignore Excel attachments', async () => {
   const {t, owner, businessId, connectionId} = await setup();
+  expect((await t.query(internal.gmailData.connection, {connectionId}))?.query).toBe(INVENTORY_QUERY);
   const attachmentMessage = sampleMessage();
   attachmentMessage.payload.parts[1].body = {size:Buffer.byteLength(sampleHtml), attachmentId:'html-body'} as any;
+  const excelPart = {filename:'26042025_2359_cierre_turno.xlsx', body:{size:3, attachmentId:'shift-closing'}};
+  attachmentMessage.payload.parts.push(excelPart as any);
   const malformed = sampleMessage(sampleHtml.replace('$ 99000.00', '$ 1.00'));
   const unrelated = sampleMessage(); unrelated.payload.headers[0].value = 'someone@example.test';
-  const excel = {payload:{parts:[{filename:'report.xlsx', body:{size:3, data:Buffer.from('zip').toString('base64url')}}]}};
+  unrelated.payload.parts.push(excelPart as any);
+  const wrongSubject = sampleMessage(); wrongSubject.payload.headers[1].value = 'Cierre de turno';
+  wrongSubject.payload.parts.push(excelPart as any);
+  const spoofed = sampleMessage(); spoofed.payload.headers[0].value = '"noreply@mailer.ww-api.com" <other@example.test>';
+  spoofed.payload.parts.push(excelPart as any);
+  const excel = {payload:{parts:[{...excelPart, body:{size:3, data:Buffer.from('zip').toString('base64url')}}]}};
   let history = false;
   const fetchMock = vi.fn(async (input:string) => {
     const url = new URL(input), path = url.pathname;
     if (path.endsWith('/profile')) return Response.json({historyId:'100'});
     if (path.endsWith('/messages')) {
-      expect(url.searchParams.get('q')).toBe(`((has:attachment filename:xlsx) OR (${INVENTORY_QUERY})) newer_than:30d`);
-      return Response.json({messages:['good', 'bad', 'unrelated', 'excel'].map(id => ({id}))});
+      expect(url.searchParams.get('q')).toBe(`(${INVENTORY_QUERY}) newer_than:30d`);
+      return Response.json({messages:['good', 'bad', 'unrelated', 'wrongSubject', 'spoofed', 'excel'].map(id => ({id}))});
     }
     if (path.endsWith('/history')) {
       history = true;
       expect(url.searchParams.get('startHistoryId')).toBe('100');
-      return Response.json({historyId:'110', history:[{messagesAdded:['redelivery', 'unrelated'].map(id => ({message:{id}}))}]});
+      return Response.json({historyId:'110', history:[{messagesAdded:['redelivery', 'unrelated', 'wrongSubject', 'spoofed', 'excel', 'newOrder'].map(id => ({message:{id}}))}]});
     }
     if (path.endsWith('/attachments/html-body')) return Response.json({data:Buffer.from(sampleHtml).toString('base64url')});
-    const messages:Record<string, unknown> = {good:attachmentMessage, bad:malformed, unrelated, excel, redelivery:sampleMessage()};
+    const messages:Record<string, unknown> = {good:attachmentMessage, bad:malformed, unrelated, wrongSubject, spoofed, excel, redelivery:sampleMessage(), newOrder:sampleMessage(sampleHtml.replaceAll('38622', '38734'), '38734')};
     const message = messages[path.split('/').at(-1)!];
     if (message) return Response.json(message);
     throw Error(`Unexpected request ${path}`);
@@ -107,11 +121,16 @@ test('full and history sync ingest HTML bodies, isolate malformed emails and pre
   expect(purchases.page).toHaveLength(2);
   expect(purchases.page.find(row => row.messageId === 'good')?.status).toBe('received');
   expect(purchases.page.find(row => row.messageId === 'bad')?.status).toBe('review');
-  expect(await owner.query(api.imports.list, {businessId})).toMatchObject([{filename:'report.xlsx', source:'gmail', status:'queued'}]);
-  expect(putObject).toHaveBeenCalledTimes(1);
+  expect(await owner.query(api.imports.list, {businessId})).toEqual([]);
+  expect(putObject).not.toHaveBeenCalled();
   await t.action(internal.gmailActions.syncMailbox, {connectionId});
   expect(history).toBe(true);
-  expect((await owner.query(api.inventoryPurchases.list, {businessId, paginationOpts:{numItems:20, cursor:null}})).page).toHaveLength(2);
+  const afterHistory = await owner.query(api.inventoryPurchases.list, {businessId, paginationOpts:{numItems:20, cursor:null}});
+  expect(afterHistory.page).toHaveLength(3);
+  expect(afterHistory.page.find(row => row.orderNumber === '38734')).toMatchObject({status:'received', messageId:'newOrder'});
+  expect(await owner.query(api.imports.list, {businessId})).toEqual([]);
+  expect(putObject).not.toHaveBeenCalled();
+  expect(fetchMock.mock.calls.map(([input]) => new URL(input).pathname).filter(path => path.includes('/attachments/'))).toEqual(['/gmail/v1/users/me/messages/good/attachments/html-body']);
   expect((await t.query(internal.gmailData.connection, {connectionId}))?.historyId).toBe('110');
 });
 
@@ -141,6 +160,41 @@ test('inventory dashboard aggregates beyond list pagination using confirmation d
   for (const bad of [{to:'invalid'}, {from:'2026-02-30'}, {from:'2024-01-01'}, {from:'2027-01-01'}]) await expect(owner.query(api.inventoryPurchases.dashboard, {...args, ...bad})).rejects.toThrow();
   await expect(owner.query(api.inventoryPurchases.dashboard, {businessId, to:'invalid'})).rejects.toThrow('fechas válidas');
   expect((await owner.query(api.businesses.current, {}))?.revision).toBe(0);
+});
+
+test('purchase periods filter confirmation dates before pagination and keep legacy unfiltered access', async () => {
+  const {t, owner, businessId} = await setup();
+  const order = parseInventoryOrder(sampleHtml, '38622');
+  await t.run(async ctx => {
+    for (const [messageId, confirmedAt] of [
+      ['before', '2026-11-30T23:59:59'],
+      ['start', '2026-12-01T00:00:00'],
+      ['middle', '2026-12-02T12:00:00'],
+      ['end', '2026-12-03T23:59:59'],
+      ['after', '2026-12-04T00:00:00'],
+    ]) await ctx.db.insert('inventoryPurchases', {businessId, mailbox:email, messageId, orderNumber:messageId, status:'received', createdAt:Date.now(), order:{...order, confirmedAt}});
+    await ctx.db.insert('inventoryPurchases', {businessId, mailbox:email, messageId:'review', orderNumber:'review', status:'review', createdAt:Date.now(), order:{...order, confirmedAt:'2026-12-02T13:00:00'}, error:'Review'});
+    await ctx.db.insert('inventoryPurchases', {businessId, mailbox:email, messageId:'undated', orderNumber:'undated', status:'review', createdAt:Date.now(), error:'Missing date'});
+  });
+  const args = {businessId, from:'2026-12-01', to:'2026-12-03'};
+  const first = await owner.query(api.inventoryPurchases.list, {...args, paginationOpts:{numItems:2, cursor:null}});
+  expect(first.page.map(row => row.messageId)).toEqual(['end', 'review']);
+  expect(first.isDone).toBe(false);
+  const next = await owner.query(api.inventoryPurchases.list, {...args, paginationOpts:{numItems:2, cursor:first.continueCursor}});
+  expect(next.page.map(row => row.messageId)).toEqual(['middle', 'start']);
+  const summary = await owner.query(api.inventoryPurchases.dashboard, args);
+  expect(summary).toMatchObject({from:args.from, to:args.to, firstDay:'2026-11-30', lastDay:'2026-12-04', data:{orderCount:3, quantity:'180'}});
+  const singleDay = await owner.query(api.inventoryPurchases.list, {...args, from:'2026-12-03', paginationOpts:{numItems:20, cursor:null}});
+  expect(singleDay.page.map(row => row.messageId)).toEqual(['end']);
+  const empty = await owner.query(api.inventoryPurchases.list, {...args, from:'2026-10-01', to:'2026-10-31', paginationOpts:{numItems:20, cursor:null}});
+  expect(empty.page).toEqual([]);
+  const unfiltered = await owner.query(api.inventoryPurchases.list, {businessId, paginationOpts:{numItems:20, cursor:null}});
+  expect(unfiltered.page).toHaveLength(7);
+  expect(unfiltered.page[0].messageId).toBe('undated');
+  for (const range of [{from:'2026-12-01'}, {to:'2026-12-03'}, {from:'2026-02-30', to:'2026-12-03'}, {from:'2026-12-04', to:'2026-12-01'}, {from:'2024-01-01', to:'2026-12-03'}]) {
+    await expect(owner.query(api.inventoryPurchases.list, {businessId, ...range, paginationOpts:{numItems:20, cursor:null}})).rejects.toThrow();
+  }
+  await expect(t.query(api.inventoryPurchases.list, {...args, paginationOpts:{numItems:20, cursor:null}})).rejects.toThrow();
 });
 
 test('inventory dashboard refuses partial totals when the result exceeds its row budget', async () => {

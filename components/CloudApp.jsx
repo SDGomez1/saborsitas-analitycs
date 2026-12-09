@@ -1453,8 +1453,8 @@ function Connections({ businessId, settings }) {
       <Card className="cloud-card">
         <div className="cloud-section-title">
           <div>
-            <h2>Pedidos y reportes por Gmail</h2>
-            <p>Importa pedidos confirmados de Sabrositas y reportes Excel.</p>
+            <h2>Pedidos de inventario por Gmail</h2>
+            <p>Importa únicamente pedidos confirmados de Sabrositas.</p>
             <p>Búsqueda automática: lunes, 8:00 a. m. (Colombia).</p>
           </div>
           <Badge
@@ -1485,8 +1485,9 @@ function Connections({ businessId, settings }) {
                 <div>
                   <dt>Qué correos se revisan</dt>
                   <dd>
-                    Confirmaciones de pedido de Sabrositas enviadas por
-                    noreply@mailer.ww-api.com y reportes Excel adjuntos (.xlsx).
+                    Correos de noreply@mailer.ww-api.com con asunto
+                    «Sabrositas las arepas cuadradas Confirmación de pedido n°»
+                    seguido del número de pedido.
                   </dd>
                 </div>
                 <div>
@@ -1508,7 +1509,7 @@ function Connections({ businessId, settings }) {
                     run(async () => {
                       await sync({ businessId });
                       setMessage(
-                        "Búsqueda solicitada. Revisa los resultados en Inventario y Reportes.",
+                        "Búsqueda solicitada. Revisa los resultados en Inventario.",
                       );
                     })
                   }

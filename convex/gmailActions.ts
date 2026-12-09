@@ -1,11 +1,10 @@
 "use node";
 
-import {randomBytes,createHash} from "node:crypto";
+import {randomBytes} from "node:crypto";
 import {v} from "convex/values";
 import {internalAction} from "./_generated/server";
 import {internal} from "./_generated/api";
-import {putObject,objectPrefix,MAX_FILE_BYTES,XLSX_TYPE} from "./aws";
-import {decryptTokens,encryptTokens,excelAttachments,tokenKey} from "../lib/gmail-security.mjs";
+import {decryptTokens,encryptTokens,tokenKey} from "../lib/gmail-security.mjs";
 import {inventoryOrderNumber} from "../lib/inventory-order-source.mjs";
 import {InventoryOrderError,MAX_ORDER_BYTES,orderHtmlPart,decodeOrderBody,parseInventoryOrder} from "../lib/inventory-order-parser.mjs";
 
@@ -98,31 +97,6 @@ export const syncMailbox=internalAction({args:{connectionId:v.id("gmailConnectio
           parseError=error.message;
         }
         await ctx.runMutation(internal.inventoryPurchases.receive,{connectionId,lease,messageId,orderNumber,order,error:parseError});
-        continue;
-      }
-      for(const attachment of excelAttachments(message.payload)){
-        const active=await ctx.runQuery(internal.gmailData.connection,{connectionId});
-        if(!active||active.syncLeaseToken!==lease||(active.syncLeaseUntil??0)<=Date.now())return;
-        const deliveryKey=`gmail:${connection.email}:${messageId}:${attachment.attachmentId??createHash("sha256").update(attachment.data??"").digest("hex")}`;
-        const reserveKey=`${objectPrefix('incoming')}${connection.businessId}/gmail-${createHash("sha256").update(deliveryKey).digest("hex")}.xlsx`;
-        const validSize=Number.isSafeInteger(attachment.size)&&attachment.size>0;
-        const importId=await ctx.runMutation(internal.imports.reserve,{businessId:connection.businessId,filename:attachment.filename,size:validSize?attachment.size:0,objectKey:reserveKey,source:"gmail",deliveryKey,connectionId,lease});
-        const existing=await ctx.runQuery(internal.imports.get,{importId});
-        if(existing&&existing.status!=="uploading")continue;
-        if(!validSize||attachment.size>MAX_FILE_BYTES){
-          await ctx.runMutation(internal.imports.reject,{importId,message:"El adjunto debe tener entre 1 byte y 20 MB. Exporta un reporte más pequeño para importarlo."});
-          continue;
-        }
-        const body=attachment.data?{data:attachment.data}:await google(`${API}/messages/${encodeURIComponent(messageId)}/attachments/${encodeURIComponent(attachment.attachmentId)}`,tokens.accessToken);
-        const bytes=Buffer.from(body.data??"","base64url");
-        if(!bytes.length||bytes.length!==attachment.size||bytes.length>MAX_FILE_BYTES){
-          await ctx.runMutation(internal.imports.reject,{importId,message:"El adjunto recibido no coincide con su tamaño declarado. Vuelve a exportar el reporte."});
-          continue;
-        }
-        const sha256=createHash("sha256").update(bytes).digest("hex");
-        const objectKey=`${objectPrefix('raw')}${connection.businessId}/${importId}/${sha256}.xlsx`;
-        const {versionId}=await putObject(objectKey,bytes,XLSX_TYPE);
-        await ctx.runMutation(internal.imports.received,{importId,objectKey,versionId,sha256,connectionId,lease});
       }
     }
     const complete=!page.nextPageToken;
@@ -132,7 +106,7 @@ export const syncMailbox=internalAction({args:{connectionId:v.id("gmailConnectio
     if(saved&&!complete)await ctx.scheduler.runAfter(1000,internal.gmailActions.syncMailbox,{connectionId});
   }catch(error){
     const reconnect=error instanceof GmailError&&error.reconnect;
-    const message=error instanceof GmailError?error.message:error instanceof Error&&error.message.startsWith("Un adjunto")?error.message:"No se pudo completar la sincronización. Comprueba la configuración de Gmail y S3.";
+    const message=error instanceof GmailError?error.message:"No se pudo completar la sincronización. Comprueba la configuración de Gmail.";
     const attempts=await ctx.runMutation(internal.gmailData.fail,{connectionId,lease,message,reconnect});
     if(attempts>0&&attempts<=3&&!reconnect)await ctx.scheduler.runAfter(Math.min(15*60*1000,30000*2**attempts),internal.gmailActions.syncMailbox,{connectionId});
   }
