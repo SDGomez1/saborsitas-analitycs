@@ -2,7 +2,7 @@ import {afterEach, beforeEach, expect, test, vi} from 'vitest';
 import {createAuthBackend, sessionIdentity} from './auth-helpers';
 import {api, internal} from '../convex/_generated/api';
 import {encryptTokens} from '../lib/gmail-security.mjs';
-import {INVENTORY_QUERY} from '../lib/inventory-order-source.mjs';
+import {inventoryQuery} from '../lib/inventory-order-source.mjs';
 import {parseInventoryOrder} from '../lib/inventory-order-parser.mjs';
 import {sampleHtml, sampleMessage} from './fixtures/inventory-order.mjs';
 import {readFileSync} from 'node:fs';
@@ -64,12 +64,12 @@ test('received inventory is independent of sales, scoped to its owner and dedupl
 test.each([
   {inventoryOrdersEnabled:true, query:'from:noreply@mailer.ww-api.com subject:"Sabrositas las arepas cuadradas Confirmación de pedido"'},
   {inventoryOrdersEnabled:undefined, query:'has:attachment filename:xlsx'},
-  {inventoryOrdersEnabled:true, query:`(has:attachment filename:xlsx) OR (${INVENTORY_QUERY})`},
+  {inventoryOrdersEnabled:true, query:`(has:attachment filename:xlsx) OR (${inventoryQuery()})`},
 ])('existing connections restrict their query and reset old cursors once: $query', async legacy => {
   const {t, connectionId} = await setup();
   await t.run(ctx => ctx.db.patch(connectionId, {...legacy, initialSync:false, historyId:'old', syncMode:'full', pageToken:'old-page', syncStartHistoryId:'old-start', syncHistoryId:'old-baseline'}));
   const first = await t.mutation(internal.gmailData.claim, {connectionId, lease:'first'});
-  expect(first).toMatchObject({inventoryOrdersEnabled:true, initialSync:false, query:INVENTORY_QUERY});
+  expect(first).toMatchObject({inventoryOrdersEnabled:true, initialSync:false, query:inventoryQuery()});
   const saved = await t.query(internal.gmailData.connection, {connectionId});
   for (const field of ['historyId', 'pageToken', 'syncMode', 'syncStartHistoryId', 'syncHistoryId'] as const) {
     expect(first?.[field]).toBeUndefined();
@@ -88,7 +88,7 @@ const invoiceBytes = readFileSync(new URL('./fixtures/dispapeles.zip', import.me
 const invoicePage = JSON.parse(readFileSync(new URL('./fixtures/dispapeles-page.json', import.meta.url), 'utf8'));
 const invoiceNumber = 'FVNB5230770';
 const beverageOrder = () => ({...parseDispapelesPage(invoicePage, invoiceNumber), source:'dispapeles' as const});
-const beverageMessage = () => ({payload:{headers:[
+const beverageMessage = () => ({internalDate:String(Date.parse('2026-12-09T05:22:06-05:00')),payload:{headers:[
   {name:'From', value:'Facturación <factura.electronica@dispapeles.com>'},
   {name:'Subject', value:`890903858;INDUSTRIA NACIONAL DE GASEOSAS S.A.S.;${invoiceNumber};01;INDUSTRIA NACIONAL DE GASEOSAS S.A.S.`},
 ], parts:[{filename:'invoice.zip', mimeType:'application/zip', body:{size:invoiceBytes.length, attachmentId:'zip'}}]}});
@@ -153,10 +153,48 @@ test('reprocessing a corrected invoice replaces only its failed parse and never 
   expect(result.page[0]).toMatchObject({status:'received',order:{orderNumber:invoiceNumber}});
   expect(result.page[0].error).toBeUndefined();
   expect(await t.query(internal.gmailData.processedMessages,{connectionId,messageIds:['invoice-retry','new-invoice']})).toEqual(['invoice-retry']);
+  await t.mutation(internal.inventoryPurchases.receive,{connectionId,lease:'retry',messageId:'legacy-review',orderNumber:'legacy',error:'Invalid confirmation date'});
+  expect(await t.query(internal.gmailData.processedMessages,{connectionId,messageIds:['legacy-review']})).toEqual(['legacy-review']);
   await expect(t.mutation(internal.gmailData.restart, {connectionId})).rejects.toThrow('sincronización actual');
   await t.mutation(internal.gmailData.checkpoint, {connectionId, lease:'retry', patch:{complete:true, historyId:'100'}});
   await t.mutation(internal.gmailData.restart, {connectionId});
   expect((await t.query(internal.gmailData.connection, {connectionId}))?.historyId).toBeUndefined();
+});
+
+test('a new Colombia year resets the Gmail cursor and incremental sync skips older beverage messages', async () => {
+  const {t,connectionId}=await setup();
+  await t.run(ctx=>ctx.db.patch(connectionId,{initialSync:false,historyId:'old-history'}));
+  vi.setSystemTime(new Date('2027-01-01T05:00:00Z'));
+  const claimed=await t.mutation(internal.gmailData.claim,{connectionId,lease:'new-year'});
+  expect(claimed?.query).toBe(inventoryQuery());
+  expect(claimed?.historyId).toBeUndefined();
+  await t.mutation(internal.gmailData.checkpoint,{connectionId,lease:'new-year',patch:{complete:true,historyId:'new-history'}});
+  vi.stubGlobal('fetch',vi.fn(async(input:string)=>{
+    const path=new URL(input).pathname;
+    if(path==='/token')return Response.json({access_token:'renewed',expires_in:3600});
+    if(path.endsWith('/history'))return Response.json({historyId:'next-history',history:[{messagesAdded:[{message:{id:'last-year'}}]}]});
+    if(path.endsWith('/messages/last-year'))return Response.json(beverageMessage());
+    throw Error(`Older invoices must not download attachments: ${path}`);
+  }));
+  await t.action(internal.gmailActions.syncMailbox,{connectionId});
+  expect(await t.run(ctx=>ctx.db.query('inventoryPurchases').collect())).toEqual([]);
+  expect((await t.query(internal.gmailData.connection,{connectionId}))?.status).toBe('connected');
+});
+
+test('only current-year beverage invoices are received and explicit cleanup preserves current invoices and other suppliers', async () => {
+  const {t,businessId,connectionId}=await setup();
+  await t.mutation(internal.gmailData.claim,{connectionId,lease:'year'});
+  const order=beverageOrder(),oldOrder={...order,confirmedAt:'2025-12-09T05:22:06'};
+  const args={connectionId,lease:'year',messageId:'old',orderNumber:invoiceNumber,order:oldOrder};
+  expect(await t.mutation(internal.inventoryPurchases.receive,args)).toBeNull();
+  const current=await t.mutation(internal.inventoryPurchases.receive,{...args,messageId:'current',order});
+  const old=await t.run(ctx=>ctx.db.insert('inventoryPurchases',{businessId,mailbox:email,messageId:'old',source:'dispapeles',orderNumber:invoiceNumber,status:'received',order:oldOrder,createdAt:Date.now()}));
+  const legacy=await t.run(ctx=>ctx.db.insert('inventoryPurchases',{businessId,mailbox:email,messageId:'arepa',orderNumber:'38622',status:'received',order:parseInventoryOrder(sampleHtml,'38622'),createdAt:Date.now()}));
+  const invoice={id:old,orderNumber:invoiceNumber,confirmedAt:oldOrder.confirmedAt};
+  await expect(t.mutation(internal.cleanup.dispapelesOutsideYear,{businessId,invoices:[{...invoice,id:current!}]})).rejects.toThrow('limpieza');
+  await expect(t.mutation(internal.cleanup.dispapelesOutsideYear,{businessId,invoices:[{...invoice,id:legacy}]})).rejects.toThrow('limpieza');
+  expect(await t.mutation(internal.cleanup.dispapelesOutsideYear,{businessId,invoices:[invoice]})).toBe(1);
+  expect(await t.run(ctx=>ctx.db.query('inventoryPurchases').collect())).toHaveLength(2);
 });
 
 test('beverage mappings use the current warehouse catalog, preserve existing choices and allow reviewed B relationships', async () => {
@@ -208,7 +246,7 @@ test('beverage mappings use the current warehouse catalog, preserve existing cho
 
 test('full and history sync only ingest matching inventory confirmations and ignore Excel attachments', async () => {
   const {t, owner, businessId, connectionId} = await setup();
-  expect((await t.query(internal.gmailData.connection, {connectionId}))?.query).toBe(INVENTORY_QUERY);
+  expect((await t.query(internal.gmailData.connection, {connectionId}))?.query).toBe(inventoryQuery());
   const attachmentMessage = sampleMessage();
   attachmentMessage.payload.parts[1].body = {size:Buffer.byteLength(sampleHtml), attachmentId:'html-body'} as any;
   const excelPart = {filename:'26042025_2359_cierre_turno.xlsx', body:{size:3, attachmentId:'shift-closing'}};
@@ -226,7 +264,7 @@ test('full and history sync only ingest matching inventory confirmations and ign
     const url = new URL(input), path = url.pathname;
     if (path.endsWith('/profile')) return Response.json({historyId:'100'});
     if (path.endsWith('/messages')) {
-      expect(url.searchParams.get('q')).toBe(`(${INVENTORY_QUERY}) newer_than:30d`);
+      expect(url.searchParams.get('q')).toBe(`(${inventoryQuery()}) newer_than:30d`);
       return Response.json({messages:['good', 'bad', 'unrelated', 'wrongSubject', 'spoofed', 'excel'].map(id => ({id}))});
     }
     if (path.endsWith('/history')) {

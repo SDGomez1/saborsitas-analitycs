@@ -7,7 +7,7 @@ import {internal} from "./_generated/api";
 import {decryptTokens,encryptTokens,tokenKey} from "../lib/gmail-security.mjs";
 import {inventoryOrderNumber} from "../lib/inventory-order-source.mjs";
 import {InventoryOrderError,MAX_ORDER_BYTES,orderHtmlPart,decodeOrderBody,parseInventoryOrder} from "../lib/inventory-order-parser.mjs";
-import {dispapelesInvoiceNumber,dispapelesZipParts} from "../lib/dispapeles-source.mjs";
+import {dispapelesInvoiceNumber,dispapelesZipParts,dispapelesPeriod} from "../lib/dispapeles-source.mjs";
 import {MAX_INVOICE_BYTES,decodeInvoiceAttachment,parseDispapelesInvoice} from "../lib/dispapeles-parser.mjs";
 
 const SCOPE="https://www.googleapis.com/auth/gmail.readonly";
@@ -111,6 +111,9 @@ export const syncMailbox=internalAction({args:{connectionId:v.id("gmailConnectio
       }
       const invoiceNumber=dispapelesInvoiceNumber(message.payload);
       if(invoiceNumber){
+        const {start,end}=dispapelesPeriod();
+        const receivedAt=Number(message.internalDate);
+        if(!Number.isFinite(receivedAt)||receivedAt<start||receivedAt>=end)continue;
         let order,parseError;
         try{
           const parts=dispapelesZipParts(message.payload);
@@ -130,7 +133,7 @@ export const syncMailbox=internalAction({args:{connectionId:v.id("gmailConnectio
     const historyId=mode==="full"?baseline:page.historyId;
     if(!historyId)throw new Error("Gmail no devolvió un punto de sincronización válido.");
     const saved=await ctx.runMutation(internal.gmailData.checkpoint,{connectionId,lease,patch:{encryptedTokens:encryptTokens(tokens,settings.key),...(complete?{historyId}:{}),syncMode:mode,syncStartHistoryId:startHistoryId,syncHistoryId:baseline,pageToken:page.nextPageToken,complete}});
-    if(saved&&!complete)await ctx.scheduler.runAfter(10000,internal.gmailActions.syncMailbox,{connectionId});
+    if(saved&&!complete)await ctx.scheduler.runAfter(ids.every(id=>processed.has(id))?1000:10000,internal.gmailActions.syncMailbox,{connectionId});
   }catch(error){
     const reconnect=error instanceof GmailError&&error.reconnect;
     const message=error instanceof GmailError?error.message:"No se pudo completar la sincronización. Comprueba la configuración de Gmail.";

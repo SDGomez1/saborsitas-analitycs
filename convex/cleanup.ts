@@ -1,6 +1,21 @@
 import {v} from 'convex/values';
 import {internalMutation} from './_generated/server';
 import {internal} from './_generated/api';
+import {dispapelesPeriod} from '../lib/dispapeles-source.mjs';
+
+export const dispapelesOutsideYear=internalMutation({args:{businessId:v.id('businesses'),invoices:v.array(v.object({id:v.id('inventoryPurchases'),orderNumber:v.string(),confirmedAt:v.string()}))},handler:async(ctx,{businessId,invoices})=>{
+  if(invoices.length>100)throw new Error('Demasiadas facturas para limpiar.');
+  const {year}=dispapelesPeriod();
+  let removed=0;
+  for(const invoice of invoices){
+    const row=await ctx.db.get(invoice.id);
+    if(!row)continue;
+    if(row.businessId!==businessId||row.source!=='dispapeles'||row.orderNumber!==invoice.orderNumber||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(invoice.confirmedAt)||invoice.confirmedAt.startsWith(`${year}-`)||(row.order&&row.order.confirmedAt!==invoice.confirmedAt))throw new Error('La factura no corresponde a la limpieza solicitada.');
+    await ctx.db.delete(row._id);
+    removed++;
+  }
+  return removed;
+}});
 
 async function clear(ctx:any,generation:any){
   const record=await ctx.db.get(generation);if(!record)return true;

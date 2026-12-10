@@ -8,6 +8,7 @@ import {addDays, businessDay} from '../lib/vendty-schedule.mjs';
 import {inventoryCatalog} from './inventoryCatalog';
 import {matchDispapelesProduct} from '../lib/dispapeles-matching.mjs';
 import {variantKey} from '../lib/inventory-stock.mjs';
+import {dispapelesPeriod} from '../lib/dispapeles-source.mjs';
 
 export const dashboard = query({
   args:{businessId:v.id('businesses'), from:v.optional(v.string()), to:v.optional(v.string())},
@@ -51,6 +52,7 @@ export const receive = internalMutation({
     if ((!order && !error) || (order && error) || (order && order.orderNumber !== orderNumber)) throw new Error('Pedido de inventario inválido.');
     source ??= order?.source;
     if (order && source !== order.source) throw new Error('El proveedor del pedido no coincide.');
+    if (order?.source === 'dispapeles' && !order.confirmedAt.startsWith(`${dispapelesPeriod().year}-`)) return null;
     const businessId = connection.businessId, mailbox = connection.email;
     const prior = await ctx.db.query('inventoryPurchases').withIndex('by_message', q => q.eq('businessId', businessId).eq('mailbox', mailbox).eq('messageId', messageId)).unique();
     if (prior && !(source === 'dispapeles' && prior.source === source && prior.status === 'review' && !prior.order && order)) return prior._id;

@@ -2,7 +2,7 @@ import {v} from "convex/values";
 import {getAuthUserId} from "@convex-dev/auth/server";
 import {internalMutation,internalQuery} from "./_generated/server";
 import {requireBusiness} from "./access";
-import {INVENTORY_QUERY} from "../lib/inventory-order-source.mjs";
+import {inventoryQuery} from "../lib/inventory-order-source.mjs";
 
 export const createState=internalMutation({
   args:{businessId:v.id("businesses"),state:v.string()},
@@ -36,7 +36,7 @@ export const saveConnection=internalMutation({
     if(previous) await ctx.db.delete(previous._id);
     const {userId,epoch,...fields}=args;
     const inventory=await ctx.db.query('inventorySettings').withIndex('by_business',q=>q.eq('businessId',args.businessId)).unique();
-    return await ctx.db.insert("gmailConnections",{...fields,status:"connected",query:INVENTORY_QUERY,inventoryOrdersEnabled:true,initialSync:!inventory,attempts:0});
+    return await ctx.db.insert("gmailConnections",{...fields,status:"connected",query:inventoryQuery(),inventoryOrdersEnabled:true,initialSync:!inventory,attempts:0});
   }
 });
 
@@ -49,7 +49,7 @@ export const processedMessages=internalQuery({args:{connectionId:v.id('gmailConn
   const connection=await ctx.db.get(connectionId);
   if(!connection)return [];
   const rows=await Promise.all(messageIds.map(messageId=>ctx.db.query('inventoryPurchases').withIndex('by_message',q=>q.eq('businessId',connection.businessId).eq('mailbox',connection.email).eq('messageId',messageId)).unique()));
-  return rows.filter(row=>row?.status==='received').map(row=>row!.messageId);
+  return rows.filter(row=>row&&(row.status==='received'||row.source!=='dispapeles'||row.order)).map(row=>row!.messageId);
 }});
 
 export const restart=internalMutation({args:{connectionId:v.id('gmailConnections')},handler:async(ctx,{connectionId})=>{
@@ -64,7 +64,8 @@ export const claim=internalMutation({
   handler:async(ctx,{connectionId,lease})=>{
     const saved=await ctx.db.get(connectionId);
     if(!saved||saved.status==="reconnect"||(saved.syncLeaseUntil??0)>Date.now()) return null;
-    const upgrade=saved.inventoryOrdersEnabled&&saved.query===INVENTORY_QUERY?{}:{inventoryOrdersEnabled:true,query:INVENTORY_QUERY,historyId:undefined,syncMode:undefined,pageToken:undefined,syncStartHistoryId:undefined,syncHistoryId:undefined};
+    const query=inventoryQuery();
+    const upgrade=saved.inventoryOrdersEnabled&&saved.query===query?{}:{inventoryOrdersEnabled:true,query,historyId:undefined,syncMode:undefined,pageToken:undefined,syncStartHistoryId:undefined,syncHistoryId:undefined};
     await ctx.db.patch(connectionId,{...upgrade,syncLeaseUntil:Date.now()+10*60*1000,syncLeaseToken:lease,status:"syncing"});
     return {...saved,...upgrade};
   }

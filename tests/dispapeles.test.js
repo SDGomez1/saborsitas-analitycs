@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {dispapelesInvoiceNumber, dispapelesZipParts} from '../lib/dispapeles-source.mjs';
+import {dispapelesInvoiceNumber, dispapelesZipParts, dispapelesPeriod} from '../lib/dispapeles-source.mjs';
+import {inventoryQuery} from '../lib/inventory-order-source.mjs';
 import {decodeInvoiceAttachment, invoicePdfFromZip, parseDispapelesInvoice, parseDispapelesPage, MAX_INVOICE_BYTES} from '../lib/dispapeles-parser.mjs';
 import {matchDispapelesProduct} from '../lib/dispapeles-matching.mjs';
 import {buildStock, receiptTime, localTime, variantKey} from '../lib/inventory-stock.mjs';
@@ -13,6 +14,19 @@ const payload = () => ({headers:[
   {name:'From', value:'Facturación <factura.electronica@dispapeles.com>'},
   {name:'Subject', value:`890903858;INDUSTRIA NACIONAL DE GASEOSAS S.A.S.;${number};01;INDUSTRIA NACIONAL DE GASEOSAS S.A.S.`},
 ]});
+
+test('the Dispapeles search follows the current Colombia year without narrowing the existing supplier search', () => {
+  const now=Date.parse('2027-01-01T04:59:59Z');
+  const {year,start,end}=dispapelesPeriod(now);
+  assert.equal(year,2026);
+  assert.equal(start,Date.parse('2026-01-01T05:00:00Z'));
+  assert.equal(end,Date.parse('2027-01-01T05:00:00Z'));
+  const [existing,beverages]=inventoryQuery(now).split(' OR ');
+  assert.ok(!existing.includes('after:'));
+  assert.ok(beverages.includes(`after:${start/1000} before:${end/1000}`));
+  assert.equal(dispapelesPeriod(now+1000).year,2027);
+  assert.notEqual(inventoryQuery(now),inventoryQuery(now+1000));
+});
 
 test('supplier validation accepts varying invoice numbers and rejects spoofed senders and other document types', () => {
   assert.equal(dispapelesInvoiceNumber(payload()), number);
