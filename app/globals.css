@@ -112,7 +112,9 @@
     flex: 1;
     min-width: 240px;
   }
-  button {
+  button,
+  nav a,
+  .local-navigation-action {
     cursor: pointer;
     border: 0;
     padding: 12px 20px;
@@ -121,10 +123,17 @@
     color: var(--foreground);
   }
   button:focus-visible,
+  nav a:focus-visible,
+  .local-navigation-action:focus-visible,
   input:focus-visible,
   select:focus-visible {
     outline: 3px solid var(--primary);
     outline-offset: 3px;
+  }
+  nav a,
+  .local-navigation-action {
+    display: inline-block;
+    text-decoration: none;
   }
   nav {
     display: flex;
@@ -132,7 +141,8 @@
     padding: 0 24px 18px;
     border-bottom: 1px solid var(--border);
   }
-  nav button.active {
+  nav button.active,
+  nav a.active {
     background: var(--primary);
     color: white;
   }

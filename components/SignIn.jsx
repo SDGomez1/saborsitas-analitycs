@@ -17,6 +17,7 @@ import { useRouter } from "next/navigation";
 import { useConvexAuth, useQuery } from "convex/react";
 import { useSignInWithUsernamePassword } from "@convex-dev/auth/methods/username-password/react";
 import { api } from "../convex/_generated/api";
+import { safeReturnTo } from "../lib/auth-return.mjs";
 
 export default function SignIn() {
   const { signIn, pending } = useSignInWithUsernamePassword(api.auth);
@@ -27,7 +28,12 @@ export default function SignIn() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   useEffect(() => {
-    if (isAuthenticated) router.replace("/");
+    if (isAuthenticated)
+      router.replace(
+        safeReturnTo(
+          new URLSearchParams(window.location.search).get("returnTo"),
+        ),
+      );
   }, [isAuthenticated, router]);
   async function login(event) {
     event.preventDefault();

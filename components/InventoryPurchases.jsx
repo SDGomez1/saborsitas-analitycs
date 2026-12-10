@@ -1,7 +1,13 @@
 "use client";
+import { useRouteSearchParams } from "./useRouteSearchParams";
 
 import { usePaginatedQuery, useQuery } from "convex/react";
-import { Activity, useState } from "react";
+import { Activity, useRef, useState } from "react";
+import Link from "next/link";
+import {
+  inventoryRoutes,
+  workspaceHref,
+} from "../lib/workspace-navigation.mjs";
 import InventoryDashboard from "./InventoryDashboard.jsx";
 import InventoryStock from "./InventoryStock.jsx";
 import InventoryComparison from "./InventoryComparison.jsx";
@@ -263,51 +269,54 @@ function InventoryOrderList({ businessId }) {
   );
 }
 
-export default function InventoryPurchases({ businessId }) {
-  const [view, setView] = useState("stock");
+export default function InventoryPurchases({ businessId, view: activeView }) {
+  const searchParams = useRouteSearchParams();
+  const lastView = useRef("stock");
+  if (activeView) lastView.current = activeView;
+  const view = activeView || lastView.current;
+  const hrefFor = (key) => workspaceHref(inventoryRoutes[key], searchParams);
   return (
     <>
-      <div
+      <nav
         className="mb-4 flex flex-wrap gap-2"
-        role="group"
         aria-label="Vistas de inventario"
       >
         <Button
           variant={view === "stock" ? "default" : "outline"}
-          aria-pressed={view === "stock"}
-          onClick={() => setView("stock")}
+          aria-current={view === "stock" ? "page" : undefined}
+          asChild
         >
-          Inventario actual
+          <Link href={hrefFor("stock")}>Inventario actual</Link>
         </Button>
         <Button
           variant={view === "comparison" ? "default" : "outline"}
-          aria-pressed={view === "comparison"}
-          onClick={() => setView("comparison")}
+          aria-current={view === "comparison" ? "page" : undefined}
+          asChild
         >
-          Comparar conteos
+          <Link href={hrefFor("comparison")}>Comparar conteos</Link>
         </Button>
         <Button
           variant={view === "forecast" ? "default" : "outline"}
-          aria-pressed={view === "forecast"}
-          onClick={() => setView("forecast")}
+          aria-current={view === "forecast" ? "page" : undefined}
+          asChild
         >
-          Próxima compra
+          <Link href={hrefFor("forecast")}>Próxima compra</Link>
         </Button>
         <Button
           variant={view === "orders" ? "default" : "outline"}
-          aria-pressed={view === "orders"}
-          onClick={() => setView("orders")}
+          aria-current={view === "orders" ? "page" : undefined}
+          asChild
         >
-          Compras por pedido
+          <Link href={hrefFor("orders")}>Compras por pedido</Link>
         </Button>
         <Button
           variant={view === "metrics" ? "default" : "outline"}
-          aria-pressed={view === "metrics"}
-          onClick={() => setView("metrics")}
+          aria-current={view === "metrics" ? "page" : undefined}
+          asChild
         >
-          Análisis de compras
+          <Link href={hrefFor("metrics")}>Análisis de compras</Link>
         </Button>
-      </div>
+      </nav>
       {view === "stock" ? (
         <InventoryStock businessId={businessId} />
       ) : view === "comparison" ? (

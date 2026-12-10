@@ -1,4 +1,8 @@
 "use client";
+import {
+  useRouteSearchParams,
+  replaceRouteQuery,
+} from "./useRouteSearchParams";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -21,7 +25,24 @@ import {
   TableBody,
 } from "@/components/ui/table";
 
-import { Activity, Component, useEffect, useRef, useState } from "react";
+import {
+  Activity,
+  Component,
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import Link from "next/link";
+import { signInHref } from "../lib/auth-return.mjs";
+import { usePathname, useRouter } from "next/navigation";
+import {
+  salesNavigation,
+  workspaceHref,
+  workspaceRoute,
+  workspaceRoutes,
+} from "../lib/workspace-navigation.mjs";
 import {
   formatQuantity,
   formatMoney as money,
@@ -236,41 +257,45 @@ class CloudBoundary extends Component {
     return { error: true };
   }
   render() {
-    return this.state.error ? (
-      <main className="cloud-shell">
-        <Card className="cloud-card cloud-empty" role="alert">
-          <h1>No se pudo cargar el espacio de trabajo</h1>
-          <p>
-            La conexión no está disponible o tu sesión ha vencido. Vuelve a
-            cargar para intentarlo de nuevo.
-          </p>
-          <Button
-            variant="default"
-            className="cloud-primary"
-            onClick={() => window.location.reload()}
-          >
-            Volver a cargar
-          </Button>
-          <a className="cloud-link" href="/signin">
-            Ir al inicio de sesión
-          </a>
-        </Card>
-      </main>
-    ) : (
-      this.props.children
-    );
+    return this.state.error
+      ? this.props.fallback || (
+          <main className="cloud-shell">
+            <Card className="cloud-card cloud-empty" role="alert">
+              <h1>No se pudo cargar el espacio de trabajo</h1>
+              <p>
+                La conexión no está disponible o tu sesión ha vencido. Vuelve a
+                cargar para intentarlo de nuevo.
+              </p>
+              <Button
+                variant="default"
+                className="cloud-primary"
+                onClick={() => window.location.reload()}
+              >
+                Volver a cargar
+              </Button>
+              <a className="cloud-link" href="/signin">
+                Ir al inicio de sesión
+              </a>
+            </Card>
+          </main>
+        )
+      : this.props.children;
   }
 }
 
-export default function CloudApp() {
+const WorkspaceContext = createContext(null);
+
+export default function CloudApp({ children }) {
   return (
     <CloudBoundary>
-      <WorkspaceEntry />
+      <WorkspaceEntry>{children}</WorkspaceEntry>
     </CloudBoundary>
   );
 }
 
-function WorkspaceEntry() {
+function WorkspaceEntry({ children }) {
+  const pathname = usePathname();
+  const searchParams = useRouteSearchParams();
   const { isLoading, isAuthenticated } = useConvexAuth();
   const business = useQuery(
     api.businesses.current,
@@ -294,14 +319,19 @@ function WorkspaceEntry() {
       <main className="cloud-shell">
         <Card className="cloud-card cloud-empty">
           <h1>Tu sesión ha finalizado</h1>
-          <a className="cloud-link" href="/signin">
+          <Link
+            className="cloud-link"
+            href={signInHref(`${pathname}?${searchParams}`)}
+          >
             Iniciar sesión
-          </a>
+          </Link>
         </Card>
       </main>
     );
   return business ? (
-    <Workspace key={business._id} business={business} settings={settings} />
+    <Workspace key={business._id} business={business} settings={settings}>
+      {children}
+    </Workspace>
   ) : (
     <CreateBusiness />
   );
@@ -365,7 +395,7 @@ function CreateBusiness() {
   );
 }
 
-function WorkspaceNavigation({ view, onSelect }) {
+function WorkspaceNavigation({ view, hrefFor, onSelect }) {
   return (
     <nav className="cloud-navigation" aria-label="Secciones del negocio">
       {navigationGroups.map((group) => (
@@ -382,14 +412,16 @@ function WorkspaceNavigation({ view, onSelect }) {
             const Icon = viewIcons[key];
             return (
               <Button
+                asChild
                 key={key}
                 variant="ghost"
                 aria-current={view === key ? "page" : undefined}
                 aria-controls="workspace-content"
-                onClick={() => onSelect(key)}
               >
-                <Icon aria-hidden="true" />
-                {label}
+                <Link href={hrefFor(key)} onNavigate={onSelect}>
+                  <Icon aria-hidden="true" />
+                  {label}
+                </Link>
               </Button>
             );
           })}
@@ -399,25 +431,44 @@ function WorkspaceNavigation({ view, onSelect }) {
   );
 }
 
-function Workspace({ business, settings }) {
+function Workspace({ business, settings, children }) {
   const { signOut } = useAuthActions();
   const localAccess = useQuery(api.settings.localReportAccess, {});
-  const [view, setView] = useState("summary");
+  const pathname = usePathname();
+  const router = useRouter();
+  const searchParams = useRouteSearchParams();
+  const route = workspaceRoute(pathname);
+  const view = route?.view;
+  const navigation = salesNavigation(searchParams);
+  const lastInventoryPath = useRef(workspaceRoutes.inventory);
+  if (view === "inventory") lastInventoryPath.current = pathname;
+  const hrefFor = (key) =>
+    workspaceHref(
+      key === "inventory" ? lastInventoryPath.current : workspaceRoutes[key],
+      searchParams,
+      {
+        product: "",
+        invoice: "",
+      },
+    );
+  const updateFilters = (changes) => {
+    const href = workspaceHref(pathname, window.location.search, {
+      invoice: "",
+      ...changes,
+    });
+    replaceRouteQuery(href);
+  };
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const focusAfterMenu = useRef(false);
-  const [productFocus, setProductFocus] = useState("");
+  const productFocus = navigation.product;
   const focusResults = useRef(false);
-  const [range, setRange] = useState({ from: "", to: "" });
-  const [preferences, setSummaryOptions] = useState({
-    comparison: "previous",
-    breakdown: "none",
-  });
-  const [selection, setSelection] = useState({
-    hour: "",
-    warehouse: "",
-    payment: "",
-    scope: "all",
-  });
+  const range = { from: navigation.from, to: navigation.to };
+  const selection = {
+    hour: navigation.hour,
+    warehouse: navigation.warehouse,
+    payment: navigation.payment,
+    scope: navigation.scope,
+  };
   const [error, setError] = useState("");
   const filters = {
     ...selection,
@@ -435,8 +486,10 @@ function Workspace({ business, settings }) {
     view,
   );
   const summaryOptions = {
-    interval: isLongSalesRange(filters) ? "month" : "day",
-    ...preferences,
+    interval:
+      navigation.interval || (isLongSalesRange(filters) ? "month" : "day"),
+    comparison: navigation.comparison,
+    breakdown: navigation.breakdown,
   };
   const report = useSalesReport({
     business,
@@ -446,6 +499,9 @@ function Workspace({ business, settings }) {
     enabled: hasRange && analytical,
   });
   const { dashboard } = report;
+  useEffect(() => {
+    setMobileMenuOpen(false);
+  }, [pathname, searchParams]);
   useEffect(() => {
     const desktop = window.matchMedia("(min-width: 1051px)");
     const closeMenu = () => {
@@ -464,9 +520,15 @@ function Workspace({ business, settings }) {
     }
   }, [dashboard, view, productFocus]);
   const resetFilters = () => {
-    setRange({ from: "", to: "" });
-    setSelection({ hour: "", warehouse: "", payment: "", scope: "all" });
-    setProductFocus("");
+    updateFilters({
+      from: "",
+      to: "",
+      hour: "",
+      warehouse: "",
+      payment: "",
+      scope: "all",
+      product: "",
+    });
   };
   const explore = ({
     view: nextView,
@@ -479,19 +541,31 @@ function Workspace({ business, settings }) {
     product,
     reset,
   }) => {
-    if (reset) resetFilters();
-    if (day) setRange({ from: day, to: day });
-    else if (from !== undefined && to !== undefined) setRange({ from, to });
-    if (hour !== undefined || warehouse !== undefined || payment !== undefined)
-      setSelection((previous) => ({
-        ...previous,
+    focusResults.current = true;
+    router.push(
+      workspaceHref(workspaceRoutes[nextView || view], searchParams, {
+        ...(reset
+          ? {
+              from: "",
+              to: "",
+              hour: "",
+              warehouse: "",
+              payment: "",
+              scope: "all",
+            }
+          : {}),
+        ...(day
+          ? { from: day, to: day }
+          : from !== undefined && to !== undefined
+            ? { from, to }
+            : {}),
         ...(hour !== undefined ? { hour } : {}),
         ...(warehouse !== undefined ? { warehouse } : {}),
         ...(payment !== undefined ? { payment } : {}),
-      }));
-    setProductFocus(product || "");
-    if (nextView) setView(nextView);
-    focusResults.current = true;
+        product: product || "",
+        invoice: "",
+      }),
+    );
   };
   async function logout() {
     try {
@@ -501,278 +575,310 @@ function Workspace({ business, settings }) {
       setError("No se pudo cerrar la sesión. Inténtalo de nuevo.");
     }
   }
-  const selectView = (key) => {
-    setView(key);
-    setProductFocus("");
+  const selectView = () => {
     if (mobileMenuOpen) {
       focusAfterMenu.current = true;
       setMobileMenuOpen(false);
     }
   };
+  if (!route) return children;
   return (
-    <div className="cloud-app">
-      <a className="cloud-skip-link" href="#workspace-content">
-        Ir al contenido
-      </a>
-      <header className="cloud-topbar">
-        <div className="cloud-brand-group">
-          <Sheet
-            open={mobileMenuOpen}
-            onOpenChange={(open) => {
-              if (open) focusAfterMenu.current = false;
-              setMobileMenuOpen(open);
-            }}
-          >
-            <SheetTrigger asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="cloud-menu-toggle"
-                aria-label="Abrir menú"
-              >
-                <Menu aria-hidden="true" />
-              </Button>
-            </SheetTrigger>
-            <SheetContent
-              side="left"
-              className="cloud-mobile-menu"
-              onCloseAutoFocus={(event) => {
-                if (focusAfterMenu.current) {
-                  event.preventDefault();
-                  focusAfterMenu.current = false;
-                  document.getElementById("workspace-content")?.focus();
-                }
+    <WorkspaceContext.Provider
+      value={{
+        business,
+        settings,
+        view,
+        productFocus,
+        filters,
+        selection,
+        summaryOptions,
+        hasRange,
+        analytical,
+        report,
+        dashboard,
+        updateFilters,
+        resetFilters,
+        explore,
+      }}
+    >
+      <div className="cloud-app">
+        <a className="cloud-skip-link" href="#workspace-content">
+          Ir al contenido
+        </a>
+        <header className="cloud-topbar">
+          <div className="cloud-brand-group">
+            <Sheet
+              open={mobileMenuOpen}
+              onOpenChange={(open) => {
+                if (open) focusAfterMenu.current = false;
+                setMobileMenuOpen(open);
               }}
             >
-              <SheetHeader>
-                <SheetTitle>{business.name}</SheetTitle>
-                <SheetDescription>Secciones de tu negocio</SheetDescription>
-              </SheetHeader>
-              <WorkspaceNavigation view={view} onSelect={selectView} />
-            </SheetContent>
-          </Sheet>
-          <a className="cloud-brand" href="/">
-            <span className="cloud-brand-mark" aria-hidden="true">
-              <ChartNoAxesCombined className="size-6" />
-            </span>
-            <span>
-              Sabrositas<small>Análisis de ventas</small>
-            </span>
-          </a>
-        </div>
-        <div className="cloud-account">
-          <span>{business.name}</span>
-          <Button
-            variant="outline"
-            className="cloud-logout"
-            aria-label="Cerrar sesión"
-            onClick={logout}
-          >
-            <LogOut aria-hidden="true" />
-            <span>Cerrar sesión</span>
-          </Button>
-        </div>
-      </header>
-      <div className="cloud-workspace">
-        <aside className="cloud-sidebar">
-          <div className="cloud-workspace-name">
-            <span className="cloud-eyebrow">TU ESPACIO</span>
-            <strong>{business.name}</strong>
+              <SheetTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="cloud-menu-toggle"
+                  aria-label="Abrir menú"
+                >
+                  <Menu aria-hidden="true" />
+                </Button>
+              </SheetTrigger>
+              <SheetContent
+                side="left"
+                className="cloud-mobile-menu"
+                onCloseAutoFocus={(event) => {
+                  if (focusAfterMenu.current) {
+                    event.preventDefault();
+                    focusAfterMenu.current = false;
+                    document.getElementById("workspace-content")?.focus();
+                  }
+                }}
+              >
+                <SheetHeader>
+                  <SheetTitle>{business.name}</SheetTitle>
+                  <SheetDescription>Secciones de tu negocio</SheetDescription>
+                </SheetHeader>
+                <WorkspaceNavigation
+                  view={view}
+                  hrefFor={hrefFor}
+                  onSelect={selectView}
+                />
+              </SheetContent>
+            </Sheet>
+            <Link className="cloud-brand" href={hrefFor("summary")}>
+              <span className="cloud-brand-mark" aria-hidden="true">
+                <ChartNoAxesCombined className="size-6" />
+              </span>
+              <span>
+                Sabrositas<small>Análisis de ventas</small>
+              </span>
+            </Link>
           </div>
-          <WorkspaceNavigation view={view} onSelect={selectView} />
-        </aside>
-        <main
-          className="cloud-shell cloud-workspace-main"
-          id="workspace-content"
-          tabIndex={-1}
-        >
-          <div className="cloud-title-row">
-            <div>
-              <h1>{viewHeadings[view]}</h1>
-            </div>
+          <div className="cloud-account">
+            <span>{business.name}</span>
             <Button
-              variant="default"
-              className="cloud-primary"
-              onClick={() => setView("imports")}
+              variant="outline"
+              className="cloud-logout"
+              aria-label="Cerrar sesión"
+              onClick={logout}
             >
-              <Upload aria-hidden="true" />
-              Importar reporte
+              <LogOut aria-hidden="true" />
+              <span>Cerrar sesión</span>
             </Button>
           </div>
-          <div className="cloud-workspace-content">
-            {error && <Notice kind="error">{error}</Notice>}
-            {analytical && (
-              <>
-                <SummaryToolbar
-                  annualPresets
-                  historical={report.historical}
-                  filters={filters}
-                  selection={selection}
-                  options={view === "summary" ? summaryOptions : undefined}
-                  business={business}
-                  dashboard={dashboard}
-                  onRangeChange={setRange}
-                  onSelectionChange={(key, value) =>
-                    setSelection((previous) => ({
-                      ...previous,
-                      [key]: value,
-                    }))
-                  }
-                  onOptionsChange={(key, value) =>
-                    setSummaryOptions((previous) => ({
-                      ...previous,
-                      [key]: value,
-                    }))
-                  }
-                  onReset={resetFilters}
+        </header>
+        <div className="cloud-workspace">
+          <aside className="cloud-sidebar">
+            <div className="cloud-workspace-name">
+              <span className="cloud-eyebrow">TU ESPACIO</span>
+              <strong>{business.name}</strong>
+            </div>
+            <WorkspaceNavigation
+              view={view}
+              hrefFor={hrefFor}
+              onSelect={selectView}
+            />
+          </aside>
+          <main
+            className="cloud-shell cloud-workspace-main"
+            id="workspace-content"
+            tabIndex={-1}
+          >
+            <div className="cloud-title-row">
+              <div>
+                <h1>{viewHeadings[view]}</h1>
+              </div>
+              <Button asChild variant="default" className="cloud-primary">
+                <Link href={hrefFor("imports")}>
+                  <Upload aria-hidden="true" />
+                  Importar reporte
+                </Link>
+              </Button>
+            </div>
+            <div className="cloud-workspace-content">
+              {error && <Notice kind="error">{error}</Notice>}
+              {children}
+              <Activity mode={view === "inventory" ? "visible" : "hidden"}>
+                <InventoryPurchases
+                  businessId={business._id}
+                  view={route.inventoryView}
                 />
-                <p
-                  className="sr-only"
-                  role="status"
-                  aria-live="polite"
-                  aria-atomic="true"
-                >
-                  {report.historical && !dashboard
-                    ? ""
-                    : hasRange && dashboard === undefined
-                      ? "Estamos preparando el análisis del período seleccionado."
-                      : dashboard?.error
-                        ? "No se pudo consultar este período. Acorta las fechas e inténtalo de nuevo."
-                        : dashboard
-                          ? `${dashboard.invoiceCount ?? dashboard.count} facturas registradas. Resultados actualizados.`
-                          : "Selecciona un período para ver los resultados."}
-                </p>
-                {report.historical && (
-                  <Card className="cloud-card">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <p role="status">
-                        {report.stale
-                          ? "Las ventas se actualizaron. Vuelve a calcular el reporte."
-                          : report.loading
-                            ? "Calculando el reporte con los filtros seleccionados…"
-                            : report.calculated
-                              ? "Reporte calculado."
-                              : report.comparisonOverflow
-                                ? "Calcula el reporte para incluir el período anterior."
-                                : "Calcula el reporte de este período."}
-                      </p>
-                      <Button
-                        type="button"
-                        disabled={report.loading}
-                        onClick={report.calculate}
-                      >
-                        {report.loading
-                          ? "Calculando…"
-                          : report.calculated || report.stale
-                            ? "Actualizar reporte"
-                            : "Calcular reporte"}
-                      </Button>
-                    </div>
-                    {report.error && (
-                      <Notice kind="error">{report.error}</Notice>
-                    )}
-                  </Card>
-                )}
-                {!hasRange ? (
-                  <Card className="cloud-card">
-                    <Empty title="Aún no hay ventas">
-                      Importa un reporte de Transacciones o conecta Vendty desde
-                      Conexiones.
-                    </Empty>
-                  </Card>
-                ) : report.historical && !dashboard ? null : dashboard ===
-                  undefined ? (
-                  <RestaurantLoading />
-                ) : dashboard.error ? (
-                  <Card className="cloud-card cloud-query-error">
-                    <Notice kind="warning">{dashboard.error}</Notice>
-                    <p>Prueba con un período más corto.</p>
-                  </Card>
-                ) : (
-                  <>
-                    <div
-                      className="cloud-data-status"
-                      id="analysis-results"
-                      tabIndex={-1}
-                      role="status"
-                    >
-                      <span>
-                        {integer.format(
-                          dashboard.invoiceCount ?? dashboard.count ?? 0,
-                        )}{" "}
-                        facturas seleccionadas · {filters.from} al {filters.to}
-                      </span>
-                      <span>Valores en COP</span>
-                    </div>
-                    {view !== "summary" && (
-                      <RestaurantMetrics data={dashboard} view={view} />
-                    )}
-                    {view === "summary" && (
-                      <RestaurantOverview
-                        previous={report.previous}
-                        summaryOptions={summaryOptions}
-                        data={dashboard}
-                        filters={filters}
-                        onExplore={explore}
-                      />
-                    )}
-                    {view === "products" && (
-                      <Products
-                        key={productFocus}
-                        data={dashboard}
-                        initialProduct={productFocus}
-                      />
-                    )}
-                    {view === "baskets" && <Baskets data={dashboard} />}
-                  </>
-                )}
-                {view === "invoices" && hasRange && (
-                  <Invoices
-                    key={JSON.stringify([filters, business.revision])}
-                    businessId={business._id}
-                    filters={filters}
-                  />
-                )}
-                {dashboard && !dashboard.error && (
-                  <details className="cloud-method-note">
-                    <summary className="cursor-pointer">
-                      Sobre estos datos
-                    </summary>
-                    <p>
-                      Las fechas sin reportes no equivalen a ventas en cero. La
-                      utilidad bruta no descuenta gastos operativos ni
-                      comisiones.
-                    </p>
-                    {typeof dashboard.coverage === "string" && (
-                      <p>{dashboard.coverage}</p>
-                    )}
-                  </details>
-                )}
-              </>
-            )}
-            {view === "imports" && (
-              <Imports businessId={business._id} settings={settings} />
-            )}
-            {view === "connections" && (
-              <Connections businessId={business._id} settings={settings} />
-            )}
-            <Activity mode={view === "inventory" ? "visible" : "hidden"}>
-              <InventoryPurchases businessId={business._id} />
-            </Activity>
-          </div>
-          <footer className="cloud-footer">
-            <span>
-              {business.name} · {business.timezone || "America/Bogota"} · Acceso
-              privado
-            </span>
-            {localAccess && (
-              <a href="/local">Ver reporte local de referencia</a>
-            )}
-          </footer>
-        </main>
+              </Activity>
+            </div>
+            <footer className="cloud-footer">
+              <span>
+                {business.name} · {business.timezone || "America/Bogota"} ·
+                Acceso privado
+              </span>
+              {localAccess && (
+                <Link href="/local">Ver reporte local de referencia</Link>
+              )}
+            </footer>
+          </main>
+        </div>
       </div>
-    </div>
+    </WorkspaceContext.Provider>
+  );
+}
+
+export function WorkspaceContent() {
+  const {
+    business,
+    settings,
+    view,
+    productFocus,
+    filters,
+    selection,
+    summaryOptions,
+    hasRange,
+    analytical,
+    report,
+    dashboard,
+    updateFilters,
+    resetFilters,
+    explore,
+  } = useContext(WorkspaceContext);
+  return (
+    <>
+      {analytical && (
+        <>
+          <SummaryToolbar
+            annualPresets
+            historical={report.historical}
+            filters={filters}
+            selection={selection}
+            options={view === "summary" ? summaryOptions : undefined}
+            business={business}
+            dashboard={dashboard}
+            onRangeChange={updateFilters}
+            onSelectionChange={(key, value) => updateFilters({ [key]: value })}
+            onOptionsChange={(key, value) => updateFilters({ [key]: value })}
+            onReset={resetFilters}
+          />
+          <p
+            className="sr-only"
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+          >
+            {report.historical && !dashboard
+              ? ""
+              : hasRange && dashboard === undefined
+                ? "Estamos preparando el análisis del período seleccionado."
+                : dashboard?.error
+                  ? "No se pudo consultar este período. Acorta las fechas e inténtalo de nuevo."
+                  : dashboard
+                    ? `${dashboard.invoiceCount ?? dashboard.count} facturas registradas. Resultados actualizados.`
+                    : "Selecciona un período para ver los resultados."}
+          </p>
+          {report.historical && (
+            <Card className="cloud-card">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p role="status">
+                  {report.stale
+                    ? "Las ventas se actualizaron. Vuelve a calcular el reporte."
+                    : report.loading
+                      ? "Calculando el reporte con los filtros seleccionados…"
+                      : report.calculated
+                        ? "Reporte calculado."
+                        : report.comparisonOverflow
+                          ? "Calcula el reporte para incluir el período anterior."
+                          : "Calcula el reporte de este período."}
+                </p>
+                <Button
+                  type="button"
+                  disabled={report.loading}
+                  onClick={report.calculate}
+                >
+                  {report.loading
+                    ? "Calculando…"
+                    : report.calculated || report.stale
+                      ? "Actualizar reporte"
+                      : "Calcular reporte"}
+                </Button>
+              </div>
+              {report.error && <Notice kind="error">{report.error}</Notice>}
+            </Card>
+          )}
+          {!hasRange ? (
+            <Card className="cloud-card">
+              <Empty title="Aún no hay ventas">
+                Importa un reporte de Transacciones o conecta Vendty desde
+                Conexiones.
+              </Empty>
+            </Card>
+          ) : report.historical && !dashboard ? null : dashboard ===
+            undefined ? (
+            <RestaurantLoading />
+          ) : dashboard.error ? (
+            <Card className="cloud-card cloud-query-error">
+              <Notice kind="warning">{dashboard.error}</Notice>
+              <p>Prueba con un período más corto.</p>
+            </Card>
+          ) : (
+            <>
+              <div
+                className="cloud-data-status"
+                id="analysis-results"
+                tabIndex={-1}
+                role="status"
+              >
+                <span>
+                  {integer.format(
+                    dashboard.invoiceCount ?? dashboard.count ?? 0,
+                  )}{" "}
+                  facturas seleccionadas · {filters.from} al {filters.to}
+                </span>
+                <span>Valores en COP</span>
+              </div>
+              {view !== "summary" && (
+                <RestaurantMetrics data={dashboard} view={view} />
+              )}
+              {view === "summary" && (
+                <RestaurantOverview
+                  previous={report.previous}
+                  summaryOptions={summaryOptions}
+                  data={dashboard}
+                  filters={filters}
+                  onExplore={explore}
+                />
+              )}
+              {view === "products" && (
+                <Products data={dashboard} selectedProduct={productFocus} />
+              )}
+              {view === "baskets" && <Baskets data={dashboard} />}
+            </>
+          )}
+          {view === "invoices" && hasRange && (
+            <Invoices
+              key={JSON.stringify([filters, business.revision])}
+              businessId={business._id}
+              filters={filters}
+            />
+          )}
+          {dashboard && !dashboard.error && (
+            <details className="cloud-method-note">
+              <summary className="cursor-pointer">Sobre estos datos</summary>
+              <p>
+                Las fechas sin reportes no equivalen a ventas en cero. La
+                utilidad bruta no descuenta gastos operativos ni comisiones.
+              </p>
+              {typeof dashboard.coverage === "string" && (
+                <p>{dashboard.coverage}</p>
+              )}
+            </details>
+          )}
+        </>
+      )}
+      {view === "imports" && (
+        <Imports businessId={business._id} settings={settings} />
+      )}
+      {view === "connections" && (
+        <Connections businessId={business._id} settings={settings} />
+      )}
+    </>
   );
 }
 
@@ -832,10 +938,16 @@ function GroupTable({ rows, label = "Grupo", sort, onSort }) {
   );
 }
 
-function Products({ data, initialProduct = "" }) {
+function Products({ data, selectedProduct = "" }) {
   const [group, setGroup] = useState("products");
   const [search, setSearch] = useState("");
-  const [selectedProduct, setSelectedProduct] = useState(initialProduct);
+  const router = useRouter();
+  const searchParams = useRouteSearchParams();
+  const setSelectedProduct = (product, replace = false) => {
+    const href = workspaceHref("/products", searchParams, { product });
+    if (replace) replaceRouteQuery(href);
+    else router.push(href, { scroll: false });
+  };
   const detailTitle = useRef(null);
   const selectProduct = (product) => {
     setSelectedProduct(product.code);
@@ -843,7 +955,11 @@ function Products({ data, initialProduct = "" }) {
     setGroup("products");
   };
   useEffect(() => {
-    if (selectedProduct) detailTitle.current?.focus();
+    if (selectedProduct) {
+      setGroup("products");
+      setSearch("");
+      detailTitle.current?.focus();
+    }
   }, [selectedProduct]);
   const [sort, setSort] = useState({ key: "net", direction: "desc" });
   const entries = sortProductRows(
@@ -885,7 +1001,7 @@ function Products({ data, initialProduct = "" }) {
               value={group}
               onChange={(e) => {
                 setGroup(e.target.value);
-                setSelectedProduct("");
+                setSelectedProduct("", true);
               }}
             >
               <option value="products">Producto</option>
@@ -899,7 +1015,7 @@ function Products({ data, initialProduct = "" }) {
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
-                setSelectedProduct("");
+                setSelectedProduct("", true);
               }}
               placeholder="Nombre o código"
             />
@@ -1005,19 +1121,83 @@ function Baskets({ data }) {
   );
 }
 
+function InvoiceDetail({ businessId, selected }) {
+  const detail = useQuery(
+    api.analytics.invoice,
+    selected ? { businessId, invoiceId: selected } : "skip",
+  );
+  return (
+    <>
+      {detail === undefined ? (
+        <p role="status">Cargando detalle…</p>
+      ) : !detail ? (
+        <Notice>No se encontró esta factura en los datos actuales.</Notice>
+      ) : (
+        <>
+          <h4>{detail.summary.number}</h4>
+          <p>
+            {detail.summary.timestamp} · {detail.summary.warehouse} ·{" "}
+            {detail.summary.payment}
+          </p>
+          <p>
+            <strong>{money(detail.summary.gross)}</strong> con impuestos ·
+            Utilidad bruta {money(detail.summary.profit)}
+          </p>
+          {detail.lines ? (
+            <Table
+              headers={[
+                "Fila del Excel",
+                "Producto",
+                "Cantidad",
+                "Venta sin impuestos",
+                "Impuesto",
+                "Total",
+                "Costo",
+              ]}
+            >
+              {detail.lines.map((line, index) => (
+                <TableRow key={`${line.sourceRow}-${index}`}>
+                  <TableCell>{line.sourceRow}</TableCell>
+                  <TableCell className="cloud-text-cell">
+                    {line.product}
+                    <small>{line.code}</small>
+                  </TableCell>
+                  <TableCell>{formatQuantity(line.quantity)}</TableCell>
+                  <TableCell>{money(line.net)}</TableCell>
+                  <TableCell>{money(line.tax)}</TableCell>
+                  <TableCell>{money(line.gross)}</TableCell>
+                  <TableCell>{money(line.cost)}</TableCell>
+                </TableRow>
+              ))}
+            </Table>
+          ) : (
+            <Notice>
+              El detalle de esta factura está archivado. Su resumen sigue
+              incluido en las métricas y el archivo original está disponible en
+              Reportes.
+            </Notice>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
 function Invoices({ businessId, filters }) {
   const [cursors, setCursors] = useState([undefined]);
-  const [selected, setSelected] = useState("");
+  const router = useRouter();
+  const searchParams = useRouteSearchParams();
+  const selected = salesNavigation(searchParams).invoice;
+  const setSelected = (invoice) =>
+    router.push(workspaceHref("/invoices", searchParams, { invoice }), {
+      scroll: false,
+    });
   const cursor = cursors.at(-1);
   const result = useQuery(api.analytics.invoices, {
     businessId,
     ...filters,
     ...(cursor ? { cursor } : {}),
   });
-  const detail = useQuery(
-    api.analytics.invoice,
-    selected ? { businessId, invoiceId: selected } : "skip",
-  );
   return (
     <Card className="cloud-card">
       <div className="cloud-section-title">
@@ -1029,61 +1209,22 @@ function Invoices({ businessId, filters }) {
       {selected && (
         <section className="cloud-invoice-detail">
           <div className="cloud-section-title">
-            <h3>{detail?.summary?.number ?? "Detalle de factura"}</h3>
+            <h3>Detalle de factura</h3>
             <Button variant="outline" onClick={() => setSelected("")}>
               Cerrar detalle
             </Button>
           </div>
-          {detail === undefined ? (
-            <p role="status">Cargando detalle…</p>
-          ) : !detail ? (
-            <Notice>No se encontró esta factura en los datos actuales.</Notice>
-          ) : (
-            <>
-              <p>
-                {detail.summary.timestamp} · {detail.summary.warehouse} ·{" "}
-                {detail.summary.payment}
-              </p>
-              <p>
-                <strong>{money(detail.summary.gross)}</strong> con impuestos ·
-                Utilidad bruta {money(detail.summary.profit)}
-              </p>
-              {detail.lines ? (
-                <Table
-                  headers={[
-                    "Fila del Excel",
-                    "Producto",
-                    "Cantidad",
-                    "Venta sin impuestos",
-                    "Impuesto",
-                    "Total",
-                    "Costo",
-                  ]}
-                >
-                  {detail.lines.map((line, index) => (
-                    <TableRow key={`${line.sourceRow}-${index}`}>
-                      <TableCell>{line.sourceRow}</TableCell>
-                      <TableCell className="cloud-text-cell">
-                        {line.product}
-                        <small>{line.code}</small>
-                      </TableCell>
-                      <TableCell>{formatQuantity(line.quantity)}</TableCell>
-                      <TableCell>{money(line.net)}</TableCell>
-                      <TableCell>{money(line.tax)}</TableCell>
-                      <TableCell>{money(line.gross)}</TableCell>
-                      <TableCell>{money(line.cost)}</TableCell>
-                    </TableRow>
-                  ))}
-                </Table>
-              ) : (
-                <Notice>
-                  El detalle de esta factura está archivado. Su resumen sigue
-                  incluido en las métricas y el archivo original está disponible
-                  en Reportes.
-                </Notice>
-              )}
-            </>
-          )}
+          <CloudBoundary
+            key={selected}
+            fallback={
+              <Notice>
+                No se pudo abrir esta factura. Cierra el detalle y selecciona
+                otra factura.
+              </Notice>
+            }
+          >
+            <InvoiceDetail businessId={businessId} selected={selected} />
+          </CloudBoundary>
         </section>
       )}
       {result === undefined ? (
@@ -1454,7 +1595,9 @@ function Connections({ businessId, settings }) {
         <div className="cloud-section-title">
           <div>
             <h2>Pedidos de inventario por Gmail</h2>
-            <p>Importa pedidos de Sabrositas y facturas de bebidas de Dispapeles.</p>
+            <p>
+              Importa pedidos de Sabrositas y facturas de bebidas de Dispapeles.
+            </p>
             <p>Búsqueda automática: lunes, 8:00 a. m. (Colombia).</p>
           </div>
           <Badge
@@ -1485,9 +1628,9 @@ function Connections({ businessId, settings }) {
                 <div>
                   <dt>Qué correos se revisan</dt>
                   <dd>
-                    Correos de noreply@mailer.ww-api.com con asunto
-                    «Sabrositas las arepas cuadradas Confirmación de pedido n°»
-                    seguido del número de pedido. También facturas de
+                    Correos de noreply@mailer.ww-api.com con asunto «Sabrositas
+                    las arepas cuadradas Confirmación de pedido n°» seguido del
+                    número de pedido. También facturas de
                     factura.electronica@dispapeles.com para INDUSTRIA NACIONAL
                     DE GASEOSAS (NIT 890903858), con el PDF dentro de un ZIP.
                   </dd>

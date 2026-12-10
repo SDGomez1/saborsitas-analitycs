@@ -1,7 +1,8 @@
+import { Suspense } from "react";
 import { Card } from "@/components/ui/card";
-import CloudApp from "../components/CloudApp.jsx";
+import CloudApp from "../../components/CloudApp.jsx";
 
-export default function Page() {
+export default function WorkspaceLayout({ children }) {
   if (!process.env.NEXT_PUBLIC_CONVEX_URL)
     return (
       <main className="cloud-shell">
@@ -14,5 +15,9 @@ export default function Page() {
         </Card>
       </main>
     );
-  return <CloudApp />;
+  return (
+    <Suspense>
+      <CloudApp>{children}</CloudApp>
+    </Suspense>
+  );
 }

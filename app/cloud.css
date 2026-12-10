@@ -1014,7 +1014,7 @@
 .cloud-mobile-menu .cloud-navigation-group {
   gap: 8px;
 }
-.cloud-mobile-menu .cloud-navigation button {
+.cloud-mobile-menu .cloud-navigation a {
   min-height: 48px;
 }
 @media (min-width: 551px) {
@@ -1075,14 +1075,14 @@
   letter-spacing: 1px;
   text-transform: uppercase;
 }
-.cloud-navigation button {
+.cloud-navigation a {
   justify-content: flex-start;
   min-height: 44px;
   padding: 10px 12px;
   color: var(--muted-foreground);
   font-weight: 500;
 }
-.cloud-navigation button[aria-current="page"] {
+.cloud-navigation a[aria-current="page"] {
   background: var(--accent);
   color: var(--primary);
   font-weight: 700;
