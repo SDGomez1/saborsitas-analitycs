@@ -1,6 +1,7 @@
 "use client";
 import { useRef, useState } from "react";
-import { useAction, useMutation, useQuery } from "convex/react";
+import { useAction, useMutation } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache";
 import { api } from "../convex/_generated/api";
 import { Button } from "./ui/button";
 import { Card } from "./ui/card";

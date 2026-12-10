@@ -1,11 +1,14 @@
 "use client";
 
 import { createContext, useContext, useRef, useState } from "react";
+import { ConvexQueryCacheProvider } from "convex-helpers/react/cache";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 const BusinessContext = createContext(null);
 const ForecastContext = createContext(null);
 
 export function BusinessProvider({ business, settings, children }) {
+  const [reports] = useState(() => new QueryClient());
   const [days, setDays] = useState("");
   const [request, setRequest] = useState({});
   const [copyState, setCopyState] = useState({});
@@ -23,7 +26,9 @@ export function BusinessProvider({ business, settings, children }) {
           pending,
         }}
       >
-        {children}
+        <ConvexQueryCacheProvider expiration={3_600_000} maxIdleEntries={100}>
+          <QueryClientProvider client={reports}>{children}</QueryClientProvider>
+        </ConvexQueryCacheProvider>
       </ForecastContext.Provider>
     </BusinessContext.Provider>
   );

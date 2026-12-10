@@ -1,6 +1,6 @@
 "use client";
 
-import { usePaginatedQuery, useQuery } from "convex/react";
+import { usePaginatedQuery, useQuery } from "convex-helpers/react/cache";
 import { useState } from "react";
 import DateRangePicker from "./DateRangePicker.jsx";
 import { validateInventoryRange } from "../lib/inventory-insights.mjs";

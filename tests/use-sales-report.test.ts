@@ -2,6 +2,11 @@ import { createElement } from "react";
 import { act, create } from "react-test-renderer";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { getFunctionName } from "convex/server";
+import {
+  QueryClient,
+  QueryClientProvider,
+  notifyManager,
+} from "@tanstack/react-query";
 import { useSalesReport } from "../components/useSalesReport";
 
 const backend = vi.hoisted(() => ({
@@ -12,6 +17,8 @@ const backend = vi.hoisted(() => ({
 }));
 vi.mock("convex/react", () => ({
   useAction: () => backend.calculate,
+}));
+vi.mock("convex-helpers/react/cache", () => ({
   useQuery: (reference: any, args: any) => {
     const name = getFunctionName(reference);
     backend.queries.push({ name, args });
@@ -23,7 +30,8 @@ vi.mock("convex/react", () => ({
   },
 }));
 
-let root: any, result: any;
+let root: any, result: any, client: QueryClient;
+let mounted = true;
 let props: any;
 function Report() {
   result = useSalesReport(props);
@@ -31,8 +39,13 @@ function Report() {
 }
 async function render() {
   await act(async () => {
-    if (root) root.update(createElement(Report));
-    else root = create(createElement(Report));
+    const tree = createElement(
+      QueryClientProvider,
+      { client },
+      mounted ? createElement(Report) : null,
+    );
+    if (root) root.update(tree);
+    else root = create(tree);
   });
 }
 function deferred() {
@@ -51,6 +64,9 @@ function report(revision = 1, label = "current") {
 }
 beforeEach(() => {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+  notifyManager.setScheduler(queueMicrotask);
+  client = new QueryClient();
+  mounted = true;
   props = {
     business: { _id: "business", revision: 1, to: "2026-12-07" },
     filters: { from: "2026-12-01", to: "2026-12-07" },
@@ -71,6 +87,8 @@ beforeEach(() => {
 afterEach(async () => {
   if (root) await act(async () => root.unmount());
   root = undefined;
+  client.clear();
+  notifyManager.setScheduler((callback) => setTimeout(callback, 0));
   vi.restoreAllMocks();
 });
 
@@ -174,4 +192,91 @@ test("disabling a view cancels its pending response", async () => {
   await render();
   await act(async () => pending.resolve(report()));
   expect(result.dashboard).toBeUndefined();
+});
+
+test("returning to a route renders its cached report without recalculating", async () => {
+  await render();
+  mounted = false;
+  await render();
+  mounted = true;
+  await render();
+  expect(result.dashboard).toEqual(report().current);
+  expect(backend.calculate).toHaveBeenCalledTimes(1);
+});
+
+test("returning while the report is pending shares the original request", async () => {
+  const pending = deferred();
+  backend.calculate.mockReturnValueOnce(pending.promise);
+  await render();
+  mounted = false;
+  await render();
+  mounted = true;
+  await render();
+  expect(backend.calculate).toHaveBeenCalledTimes(1);
+  await act(async () => pending.resolve(report()));
+  expect(result.dashboard).toEqual(report().current);
+});
+
+test("returning to previous filters reuses their report and display-only options do not recalculate", async () => {
+  await render();
+  const original = props;
+  props = { ...props, filters: { ...props.filters, warehouse: "North" } };
+  backend.calculate.mockResolvedValue(report(1, "North"));
+  await render();
+  expect(result.dashboard.label).toBe("North");
+  props = { ...original, options: { ...original.options, interval: "month" } };
+  await render();
+  expect(result.dashboard.label).toBe("current");
+  expect(backend.calculate).toHaveBeenCalledTimes(2);
+});
+
+test("an import while away from the route invalidates the cached revision", async () => {
+  await render();
+  mounted = false;
+  await render();
+  props = { ...props, business: { ...props.business, revision: 2 } };
+  backend.context = { ...backend.context, revision: 2 };
+  backend.calculate.mockResolvedValue(report(2));
+  mounted = true;
+  await render();
+  expect(result.dashboard.revision).toBe(2);
+  expect(backend.calculate).toHaveBeenCalledTimes(2);
+});
+
+test("explicit historical calculations survive route changes and refresh only when requested", async () => {
+  props = { ...props, filters: { from: "2026-01-01", to: "2026-12-07" } };
+  await render();
+  expect(backend.calculate).not.toHaveBeenCalled();
+  await act(async () => result.calculate());
+  mounted = false;
+  await render();
+  mounted = true;
+  await render();
+  expect(result.dashboard).toEqual(report().current);
+  expect(result.calculated).toBe(true);
+  expect(backend.calculate).toHaveBeenCalledTimes(1);
+  await act(async () => result.calculate());
+  expect(backend.calculate).toHaveBeenCalledTimes(2);
+});
+
+test("separate signed-in sessions cannot reuse report results", async () => {
+  await render();
+  await act(async () => root.unmount());
+  root = undefined;
+  client.clear();
+  client = new QueryClient();
+  await render();
+  expect(backend.calculate).toHaveBeenCalledTimes(2);
+});
+
+test("a failed automatic calculation does not retry on each route visit", async () => {
+  backend.calculate.mockRejectedValue(new Error("S3 unavailable"));
+  backend.live = { revision: 1, invoiceCount: 3 };
+  await render();
+  mounted = false;
+  await render();
+  mounted = true;
+  await render();
+  expect(result.dashboard).toEqual(backend.live);
+  expect(backend.calculate).toHaveBeenCalledTimes(1);
 });

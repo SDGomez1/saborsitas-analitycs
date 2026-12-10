@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache";
 import { api } from "../convex/_generated/api";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";

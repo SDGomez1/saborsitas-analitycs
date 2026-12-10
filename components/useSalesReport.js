@@ -1,5 +1,7 @@
-import { useEffect, useState } from "react";
-import { useAction, useQuery } from "convex/react";
+import { useState } from "react";
+import { useAction } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache";
+import { useQuery as useCachedReport } from "@tanstack/react-query";
 import { api } from "../convex/_generated/api";
 import { previousPeriod } from "../lib/period-comparison.mjs";
 import { needsHistoricalReport } from "../lib/sales-report-range.mjs";
@@ -20,52 +22,31 @@ export function useSalesReport({ business, filters, options, view, enabled }) {
     ...args,
     ...(view === "summary" ? { includeCoverage: true } : {}),
   };
-  const key = JSON.stringify([args, options, view, historicalRange]);
+  const key = JSON.stringify([args, compare, historicalRange]);
   const [request, setRequest] = useState({ key });
   const historical =
     historicalRange || (request.key === key && Boolean(request.overflow));
   const context = useQuery(
     api.analytics.reportContext,
-    enabled && !historical ? { businessId: business._id } : "skip",
+    enabled ? { businessId: business._id } : "skip",
   );
   const calculateReport = useAction(api.historicalAnalytics.calculate);
-  const automaticArgs = JSON.stringify({ ...args, comparison: compare });
-  const automaticKey = JSON.stringify([
-    automaticArgs,
-    context,
-    business.revision,
-  ]);
   const automatic = enabled && !historical && context?.snapshotReady;
-  const [automaticRequest, setAutomaticRequest] = useState({});
-  const automaticFailed =
-    automaticRequest.key === automaticKey && automaticRequest.failed;
-  useEffect(() => {
-    if (!automatic || context.revision !== business.revision) return;
-    let cancelled = false;
-    setAutomaticRequest({ key: automaticKey });
-    calculateReport(JSON.parse(automaticArgs)).then(
-      (result) => {
-        if (!cancelled) setAutomaticRequest({ key: automaticKey, result });
-      },
-      () => {
-        if (!cancelled)
-          setAutomaticRequest({ key: automaticKey, failed: true });
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    automatic,
-    automaticKey,
-    automaticArgs,
-    calculateReport,
-    context?.revision,
-    business.revision,
-  ]);
+  const contextReady = context?.revision === business.revision;
+  const report = useCachedReport({
+    queryKey: ["sales-report", args, compare, business.revision, context],
+    queryFn: () => calculateReport({ ...args, comparison: compare }),
+    enabled: Boolean(automatic && contextReady),
+    staleTime: Infinity,
+    gcTime: 3_600_000,
+    retry: false,
+    retryOnMount: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
   const current = useQuery(
     api.analytics.dashboard,
-    enabled && !historical && context && (!automatic || automaticFailed)
+    enabled && !historical && context && (!automatic || report.isError)
       ? liveArgs
       : "skip",
   );
@@ -87,68 +68,45 @@ export function useSalesReport({ business, filters, options, view, enabled }) {
     setRequest({ key, overflow: "current" });
   else if (!historical && previous?.errorCode === "HISTORICAL_REQUIRED")
     setRequest({ key, overflow: "previous", fallbackCurrent: current });
-  const stale =
-    request.revision !== undefined &&
-    (request.revision !== business.revision ||
-      (request.result &&
-        request.result.current.revision !== business.revision));
-
-  async function calculate() {
-    const pending = {
-      ...request,
-      revision: business.revision,
-      loading: true,
-      error: undefined,
-      result: undefined,
-    };
-    setRequest(pending);
-    try {
-      const result = await calculateReport({ ...args, comparison: compare });
-      setRequest((active) =>
-        active === pending ? { ...pending, loading: false, result } : active,
-      );
-    } catch (error) {
-      const message =
-        typeof error?.data === "string"
-          ? error.data
-          : "No se pudo calcular el reporte. Inténtalo de nuevo.";
-      setRequest((active) =>
-        active === pending
-          ? { ...pending, loading: false, error: message }
-          : active,
-      );
-    }
-  }
-
-  const result = !stale && request.key === key ? request.result : undefined;
-  const automaticResult =
-    automatic &&
-    automaticRequest.key === automaticKey &&
-    automaticRequest.result?.current.revision === business.revision
-      ? automaticRequest.result
+  const result =
+    enabled &&
+    contextReady &&
+    report.data?.current.revision === business.revision
+      ? report.data
       : undefined;
+  const stale =
+    historical &&
+    request.revision !== undefined &&
+    request.revision !== business.revision;
   const comparisonOverflow = request.overflow === "previous";
   const fallback = request.fallbackCurrent;
   return {
     dashboard:
       result?.current ??
-      automaticResult?.current ??
       current ??
       (fallback?.revision === business.revision ? fallback : undefined),
     previous:
       result?.previous ??
-      automaticResult?.previous ??
       (comparisonOverflow
         ? {
             error: "Calcula el reporte histórico para comparar ambos períodos.",
           }
         : previous),
-    calculated: Boolean(result),
+    calculated: Boolean(historical && result),
     comparisonOverflow,
     historical,
-    calculate,
-    loading: !stale && request.loading,
-    error: !stale && request.error,
+    calculate: async () => {
+      if (!enabled || !contextReady) return;
+      setRequest((active) => ({ ...active, revision: business.revision }));
+      await report.refetch();
+    },
+    loading: historical && report.isFetching,
+    error:
+      historical && report.isError
+        ? typeof report.error?.data === "string"
+          ? report.error.data
+          : "No se pudo calcular el reporte. Inténtalo de nuevo."
+        : undefined,
     stale,
   };
 }

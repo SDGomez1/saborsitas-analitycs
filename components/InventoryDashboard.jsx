@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import DateRangePicker from "./DateRangePicker.jsx";
-import { useQuery } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache";
 import { api } from "../convex/_generated/api";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
