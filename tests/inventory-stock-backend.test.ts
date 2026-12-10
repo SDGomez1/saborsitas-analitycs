@@ -215,7 +215,7 @@ test("inventory writes require ownership and reject duplicate counts, invalid va
   ).rejects.toThrow("reasignar");
 });
 
-test("stock follows only the active sales generation and the common Gmail/sales cutoff", async () => {
+test("stock follows only the active sales generation independently of the Gmail cutoff", async () => {
   const { t, owner, businessId } = await setup();
   await owner.mutation(api.inventory.recordEvent, {
     businessId,
@@ -282,7 +282,7 @@ test("stock follows only the active sales generation and the common Gmail/sales 
     businessId,
     refresh: 0,
   });
-  expect(first.through).toBe(localTime("2026-12-04", "15"));
+  expect(first.through).toBe(localTime("2026-12-04", "16"));
   expect(first.stock?.products[0].available).toBe(17);
   await t.run((ctx) =>
     ctx.db.patch(businessId, { activeImportId: generations[1] }),
@@ -367,6 +367,90 @@ test("coordinated sync is idempotent and a current-day report never claims full-
       (await ctx.db.query("inventorySettings").first())?.salesThrough,
     ).toBe(localTime("2026-12-04", "16"));
   });
+});
+
+test.each(["upload", "gmail", "vendty"])("published %s sales advance daily stock without new purchases or sync markers", async (source) => {
+  vi.setSystemTime(new Date("2026-12-10T21:15:00Z"));
+  const { t, owner, businessId } = await setup();
+  await owner.mutation(api.inventory.recordEvent, {
+    businessId,
+    code: "A",
+    kind: "count",
+    quantity: 20,
+    day: "2026-12-07",
+    reason: "Opening",
+    requestId: "daily-count-00001",
+  });
+  const generation = await t.run(async (ctx) => {
+    const settings = await ctx.db.query("inventorySettings").first();
+    await ctx.db.patch(settings!._id, { salesThrough: localTime("2026-12-08", "15") });
+    await ctx.db.insert("gmailConnections", {
+      businessId,
+      email: "mail@example.test",
+      status: "connected",
+      query: "q",
+      encryptedTokens: "x",
+      lastSyncAt: localTime("2026-12-07", "15"),
+    });
+    await ctx.db.insert("vendtyCoverage", {
+      businessId,
+      ranges: [{ from: "2026-12-07", to: "2026-12-07" }],
+      updatedAt: localTime("2026-12-08"),
+    });
+    const generation = await ctx.db.insert("imports", {
+      businessId, filename: "sales.xlsx", size: 1, objectKey: "key",
+      source, status: "published", createdAt: Date.now(),
+      from: "2026-12-07", to: "2026-12-09",
+    });
+    await ctx.db.patch(businessId, {
+      activeImportId: generation, latestImportId: generation,
+      from: "2026-12-07", to: "2026-12-09",
+    });
+    for (const [ordinal, day, quantity] of [
+      [0, "2026-12-07", 2], [1, "2026-12-08", 3], [2, "2026-12-09", 4],
+    ] as const)
+      await ctx.db.insert("facts", {
+        businessId, generation, ordinal, day, kind: "product",
+        data: { kind: "product", key: "A", label: "Arepa", warehouse: "Local", day, hour: "23", quantity, returned: 0, cost: "0" },
+      });
+    return generation;
+  });
+  const daily = await owner.query(api.inventory.dashboard, { businessId, refresh: 0 });
+  expect(daily.through).toBe(localTime("2026-12-10"));
+  expect(daily.stock?.products[0]).toMatchObject({ available: 11, sold: 9, received: 0, reliable: false });
+  expect(daily.stock?.products[0].gaps).not.toHaveLength(0);
+  expect((await owner.query(internal.inventory.forecastContext, { businessId })).through).toBe(daily.through);
+  await t.run(async (ctx) => {
+    const settings = await ctx.db.query("inventorySettings").first();
+    expect(settings?.salesThrough).toBe(localTime("2026-12-08", "15"));
+    await ctx.db.patch(settings!._id, { salesThrough: undefined });
+  });
+  expect((await owner.query(api.inventory.dashboard, { businessId, refresh: 1 })).stock?.products[0].available).toBe(11);
+  await t.run(async (ctx) => {
+    await ctx.db.insert("imports", {
+      businessId, filename: "pending.xlsx", size: 1, objectKey: "pending",
+      source, status: "processing", createdAt: Date.now(), to: "2026-12-10",
+    });
+    const gmail = await ctx.db.query("gmailConnections").first();
+    await ctx.db.patch(gmail!._id, { lastSyncAt: undefined, status: "syncing" });
+  });
+  const pending = await owner.query(api.inventory.dashboard, { businessId, refresh: 2 });
+  expect(pending.through).toBe(daily.through);
+  expect(pending.purchasesPending).toBe(true);
+  expect(pending.stock?.products[0].available).toBe(11);
+  await t.run(async (ctx) => {
+    await ctx.db.patch(generation, { to: "2026-12-10" });
+    await ctx.db.patch(businessId, { to: "2026-12-10" });
+    await ctx.db.insert("facts", {
+      businessId, generation, ordinal: 3, day: "2026-12-10", kind: "product",
+      data: { kind: "product", key: "A", label: "Arepa", warehouse: "Local", day: "2026-12-10", hour: "16", quantity: 1, returned: 0, cost: "0" },
+    });
+  });
+  const today = await owner.query(api.inventory.dashboard, { businessId, refresh: 3 });
+  expect(today.through).toBe(await t.run(async (ctx) => (await ctx.db.get(generation))!.createdAt));
+  expect(today.stock?.products[0].available).toBe(10);
+  vi.setSystemTime(new Date("2026-12-10T22:15:00Z"));
+  expect((await owner.query(api.inventory.dashboard, { businessId, refresh: 4 })).through).toBe(today.through);
 });
 
 test("opening catalog skips repeated sales without losing aliases or ambiguous codes", async () => {

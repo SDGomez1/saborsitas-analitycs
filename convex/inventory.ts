@@ -426,20 +426,23 @@ async function inventoryContext(ctx: QueryCtx, businessId: Id<"businesses">) {
       .withIndex("by_business", (q) => q.eq("businessId", businessId)),
     5000,
   );
-  const salesThrough =
-    settings?.salesThrough ??
-    (ledger?.ranges.length
-      ? Math.min(
-          Date.now(),
-          Math.max(
-            ...ledger.ranges.map((range) => localTime(addDays(range.to, 1))),
-          ),
-        )
-      : null);
+  const importId = business.latestImportId ?? business.activeImportId;
+  const salesImport = importId ? await ctx.db.get(importId) : null;
+  const observedThrough =
+    business.to && salesImport?.status === "published"
+      ? Math.min(localTime(addDays(business.to, 1)), salesImport.createdAt)
+      : 0;
   const through =
-    salesThrough && gmail?.lastSyncAt
-      ? Math.min(salesThrough, Math.floor(gmail.lastSyncAt / 3600000) * 3600000)
-      : salesThrough;
+    Math.min(
+      Date.now(),
+      Math.max(
+        observedThrough,
+        settings?.salesThrough ?? 0,
+        ...(ledger?.ranges ?? []).map((range) =>
+          localTime(addDays(range.to, 1)),
+        ),
+      ),
+    ) || null;
   const hasReview = purchases.some((row: any) => row.status === "review");
   const purchasesPending = !gmail?.lastSyncAt || gmail.status === "syncing";
   const stale =
