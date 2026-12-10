@@ -55,7 +55,8 @@
               "AllowedOrigins": [
                 {
                   "Ref": "AppOrigin"
-                }
+                },
+                "http://127.0.0.1:3000"
               ],
               "AllowedMethods": [
                 "POST",
@@ -81,6 +82,18 @@
               "Prefix": {
                 "Fn::Sub": "${StoragePrefix}incoming/"
               },
+              "ExpirationInDays": 2,
+              "NoncurrentVersionExpiration": {
+                "NoncurrentDays": 2
+              },
+              "AbortIncompleteMultipartUpload": {
+                "DaysAfterInitiation": 1
+              }
+            },
+            {
+              "Id": "CleanProductionIncomingUploads",
+              "Status": "Enabled",
+              "Prefix": "prod/incoming/",
               "ExpirationInDays": 2,
               "NoncurrentVersionExpiration": {
                 "NoncurrentDays": 2
@@ -242,6 +255,24 @@
                   }
                 }
               }
+            },
+            {
+              "Sid": "CloudFrontReadProductionReports",
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "cloudfront.amazonaws.com"
+              },
+              "Action": "s3:GetObject",
+              "Resource": {
+                "Fn::Sub": "${ReportsBucket.Arn}/prod/raw/*"
+              },
+              "Condition": {
+                "StringEquals": {
+                  "AWS:SourceArn": {
+                    "Fn::Sub": "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${ReportsDistribution}"
+                  }
+                }
+              }
             }
           ]
         }
@@ -332,6 +363,57 @@
           }
         ]
       }
+    },
+    "ProductionStoragePolicy": {
+      "Type": "AWS::IAM::ManagedPolicy",
+      "Properties": {
+        "Description": "Production report storage",
+        "PolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": [
+                "s3:GetObject",
+                "s3:GetObjectVersion",
+                "s3:PutObject"
+              ],
+              "Resource": [
+                {
+                  "Fn::Sub": "${ReportsBucket.Arn}/prod/incoming/*"
+                },
+                {
+                  "Fn::Sub": "${ReportsBucket.Arn}/prod/raw/*"
+                },
+                {
+                  "Fn::Sub": "${ReportsBucket.Arn}/prod/snapshots/*"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "ProductionStorageUser": {
+      "Type": "AWS::IAM::User",
+      "Properties": {
+        "Path": "/vendty-analytics/",
+        "ManagedPolicyArns": [
+          {
+            "Ref": "ProductionStoragePolicy"
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "vendty-analytics"
+          },
+          {
+            "Key": "Environment",
+            "Value": "prod"
+          }
+        ]
+      }
     }
   },
   "Outputs": {
@@ -397,6 +479,11 @@
     "StoragePrefix": {
       "Value": {
         "Ref": "StoragePrefix"
+      }
+    },
+    "ProductionStorageUserName": {
+      "Value": {
+        "Ref": "ProductionStorageUser"
       }
     }
   }

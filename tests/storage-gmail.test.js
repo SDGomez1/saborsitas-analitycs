@@ -36,7 +36,7 @@ test('AWS template retains versioned private reports and requires signed CloudFr
   assert.ok(Object.values(bucket.Properties.PublicAccessBlockConfiguration).every(Boolean));
   assert.deepEqual(bucket.Properties.CorsConfiguration.CorsRules[0].ExposedHeaders,['ETag','x-amz-version-id']);
   assert.equal(template.Parameters.StoragePrefix.Default,'dev/');
-  assert.ok(bucket.Properties.LifecycleConfiguration.Rules.every(rule=>rule.Prefix['Fn::Sub']==='${StoragePrefix}incoming/'));
+  assert.deepEqual(bucket.Properties.LifecycleConfiguration.Rules.map(rule=>rule.Prefix),[{'Fn::Sub':'${StoragePrefix}incoming/'},'prod/incoming/']);
   assert.equal(resources.ReportOriginAccess.Properties.OriginAccessControlConfig.SigningBehavior,'always');
   const delivery=resources.ReportsDistribution.Properties.DistributionConfig.DefaultCacheBehavior;
   assert.equal(delivery.ViewerProtocolPolicy,'https-only');
@@ -54,6 +54,9 @@ test('AWS template retains versioned private reports and requires signed CloudFr
   assert.deepEqual(policy[0].Resource,['incoming','raw','snapshots'].map(area=>({'Fn::Sub':'${ReportsBucket.Arn}/${StoragePrefix}'+area+'/*'})));
   assert.deepEqual(resources.BackendStorageUser.Properties.ManagedPolicyArns,[{Ref:'BackendStoragePolicy'}]);
   assert.equal(resources.BackendStorageUser.Properties.LoginProfile,undefined);
+  assert.deepEqual(resources.ProductionStoragePolicy.Properties.PolicyDocument.Statement[0].Resource,['incoming','raw','snapshots'].map(area=>({'Fn::Sub':'${ReportsBucket.Arn}/prod/'+area+'/*'})));
+  assert.deepEqual(resources.ProductionStorageUser.Properties.ManagedPolicyArns,[{Ref:'ProductionStoragePolicy'}]);
+  assert.deepEqual(resources.ReportsBucketPolicy.Properties.PolicyDocument.Statement.find(statement=>statement.Sid==='CloudFrontReadProductionReports').Resource,{'Fn::Sub':'${ReportsBucket.Arn}/prod/raw/*'});
   assert.deepEqual(resources.ReportsBucketPolicy.Properties.PolicyDocument.Statement.find(statement=>statement.Sid==='CloudFrontReadReports').Resource,{'Fn::Sub':'${ReportsBucket.Arn}/${StoragePrefix}raw/*'});
   assert.ok(!Object.values(resources).some(resource=>resource.Type==='AWS::IAM::AccessKey'));
 });

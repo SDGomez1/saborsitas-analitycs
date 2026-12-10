@@ -229,7 +229,7 @@
                   "Effect": "Allow",
                   "Action": "ssm:GetParameters",
                   "Resource": {
-                    "Fn::Sub": "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/vendty-analytics/dev/worker-token"
+                    "Fn::Sub": "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/vendty-analytics/prod/worker-token"
                   }
                 }
               ]
@@ -322,7 +322,7 @@
               {
                 "Name": "VENDTY_WORKER_TOKEN",
                 "ValueFrom": {
-                  "Fn::Sub": "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/vendty-analytics/dev/worker-token"
+                  "Fn::Sub": "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/vendty-analytics/prod/worker-token"
                 }
               }
             ],

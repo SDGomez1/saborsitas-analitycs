@@ -7,6 +7,7 @@
     "StoragePrefix": "dev/",
     "S3Bucket": "vendty-analytics-storage-reportsbucket-tpvkf6yqcdye",
     "BackendStorageUserName": "vendty-analytics-storage-BackendStorageUser-SXotYYeJV8Fq",
+    "ProductionStorageUserName": "vendty-analytics-storage-ProductionStorageUser-sQRAatmgaifw",
     "CloudFrontDistributionId": "E27N5T31J7PNTL",
     "AWSRegion": "us-east-1",
     "BackendStorageUserArn": "arn:aws:iam::700335172441:user/vendty-analytics/vendty-analytics-storage-BackendStorageUser-SXotYYeJV8Fq",
@@ -40,5 +41,17 @@
   },
   "applicationCredentialsConfigured": true,
   "convexDeployment": "dev:doting-stoat-682",
-  "storagePrefix": "dev/"
+  "storagePrefix": "dev/",
+  "production": {
+    "convexDeployment": "prod:diligent-mosquito-406",
+    "storagePrefix": "prod/",
+    "applicationOrigin": "https://saborsitas-analitycs.vercel.app",
+    "storageUser": "vendty-analytics-storage-ProductionStorageUser-sQRAatmgaifw",
+    "verification": {
+      "signedDownload": 200,
+      "unsignedDownload": 403,
+      "productionPolicyAllowed": true,
+      "developmentPolicyDenied": true
+    }
+  }
 }
