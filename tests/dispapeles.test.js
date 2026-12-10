@@ -120,6 +120,15 @@ test('incomplete rows, changed layouts, wrong dates and inconsistent totals requ
   ]) assert.throws(() => parseDispapelesPage(mutate(structuredClone(tokens)), number));
 });
 
+test('older PDFs use the article count when the item count is zero and allow blank assumed taxes', () => {
+  const rows = structuredClone(tokens).filter(item => !(item.x >= 530 && Math.abs(item.y - 115.4) < 2));
+  rows.push({text:'8', x:532, y:600.43});
+  rows.find(item => /^Total/.test(item.text)).text = 'Total Ìtems: 0';
+  assert.equal(parseDispapelesPage(rows, number).items.length, 8);
+  rows.find(item => item.x >= 520 && Math.abs(item.y - 600.4) < 2).text = '9';
+  assert.throws(() => parseDispapelesPage(rows, number), /productos esperados/);
+});
+
 test('matching keeps sizes, flavors and zero variants separate and never chooses ambiguous or non-B products', () => {
   const order = parseDispapelesPage(tokens, number);
   const catalog = [
