@@ -38,6 +38,170 @@ async function setup() {
   return { t, owner, businessId };
 }
 
+test("historical comparison is owned, reads movements since each prior baseline and preserves inventory", async () => {
+  vi.setSystemTime(new Date("2026-12-11T21:15:00Z"));
+  const { t, owner, businessId } = await setup();
+  await t.run(async (ctx) => {
+    const business = await ctx.db.get(businessId);
+    const generation = await ctx.db.insert("imports", {
+      businessId,
+      filename: "sales.xlsx",
+      size: 1,
+      objectKey: "key",
+      source: "upload",
+      status: "published",
+      createdAt: Date.now(),
+    });
+    await ctx.db.patch(businessId, { activeImportId: generation });
+    const settings = await ctx.db.query("inventorySettings").first();
+    await ctx.db.patch(settings!._id, {
+      salesThrough: localTime("2026-12-11"),
+    });
+    await ctx.db.insert("gmailConnections", {
+      businessId,
+      email: "mail@example.test",
+      status: "connected",
+      query: "q",
+      encryptedTokens: "x",
+      lastSyncAt: localTime("2026-12-10"),
+    });
+    await ctx.db.insert("vendtyCoverage", {
+      businessId,
+      ranges: [{ from: "2026-10-01", to: "2026-12-10" }],
+      updatedAt: Date.now(),
+    });
+    for (const [day, quantity] of [
+      ["2026-10-01", 10],
+      ["2026-12-08", 7],
+      ["2026-12-10", 2],
+    ] as const)
+      await ctx.db.insert("inventoryEvents", {
+        businessId,
+        code: "A",
+        kind: "count",
+        warehouse: "Local",
+        quantity,
+        at: localTime(day),
+        reason: "Physical count",
+        requestId: `count-${day}`,
+        createdAt: Date.now(),
+        userId: business!.ownerId,
+      });
+    await ctx.db.insert("inventoryEvents", {
+      businessId,
+      code: "B",
+      kind: "count",
+      warehouse: "Local",
+      quantity: 0,
+      at: localTime("2026-12-10"),
+      reason: "First count",
+      requestId: "first-count-B",
+      createdAt: Date.now(),
+      userId: business!.ownerId,
+    });
+    for (const [ordinal, day, quantity, warehouse, key, label] of [
+      [0, "2026-10-02", 2, "Local", "A", "Arepa Diva"],
+      [1, "2026-12-08", 2, "Local", "A", "Arepa Diva"],
+      [2, "2026-12-09", 1, "Local", "A", "Arepa Diva"],
+      [3, "2026-12-10", 100, "Local", "A", "Arepa Diva"],
+      [4, "2026-12-09", 100, "Other", "A", "Other"],
+      [5, "2026-09-01", 1, "Local", "B", "Bebida"],
+    ] as const)
+      await ctx.db.insert("facts", {
+        businessId,
+        generation,
+        ordinal,
+        day,
+        kind: "product",
+        data: {
+          kind: "product",
+          key,
+          label,
+          warehouse,
+          day,
+          hour: "00",
+          quantity,
+          returned: 0,
+          cost: "0",
+        },
+      });
+  });
+  const before = await t.run((ctx) =>
+    ctx.db.query("inventoryEvents").collect(),
+  );
+  await expect(
+    t.query(api.inventory.comparison, { businessId }),
+  ).rejects.toThrow();
+  const latest = await owner.query(api.inventory.comparison, { businessId });
+  expect(latest.at).toBe(localTime("2026-12-10"));
+  expect(latest.baselines).toEqual([
+    localTime("2026-12-10"),
+    localTime("2026-12-08"),
+    localTime("2026-10-01"),
+  ]);
+  expect(latest.rows.find((row) => row.code === "A")).toMatchObject({
+    expected: 4,
+    actual: 2,
+    difference: -2,
+    sold: 3,
+    issues: [],
+  });
+  expect(latest.rows.find((row) => row.code === "B")).toMatchObject({
+    name: "Bebida",
+    expected: null,
+    actual: 0,
+    difference: null,
+    issues: ["Sin conteo anterior"],
+  });
+  const historical = await owner.query(api.inventory.comparison, {
+    businessId,
+    at: localTime("2026-12-08"),
+  });
+  expect(historical.rows[0]).toMatchObject({
+    expected: 8,
+    actual: 7,
+    difference: -1,
+  });
+  const first = await owner.query(api.inventory.comparison, {
+    businessId,
+    at: localTime("2026-10-01"),
+  });
+  expect(first.rows[0].difference).toBeNull();
+  await expect(
+    owner.query(api.inventory.comparison, {
+      businessId,
+      at: localTime("2026-12-09"),
+    }),
+  ).rejects.toThrow("Selecciona un conteo registrado");
+  const foreignId = await t.run(async (ctx) => {
+    const ownerId = await ctx.db.insert("users", {
+      email: "other@example.test",
+    });
+    return ctx.db.insert("businesses", {
+      name: "Other",
+      timezone: "America/Bogota",
+      ownerId,
+      revision: 0,
+    });
+  });
+  await expect(
+    owner.query(api.inventory.comparison, { businessId: foreignId }),
+  ).rejects.toThrow("Negocio no autorizado");
+  expect(
+    await t.run((ctx) => ctx.db.query("inventoryEvents").collect()),
+  ).toEqual(before);
+});
+
+test("comparison returns an empty state when no physical counts exist", async () => {
+  const { owner, businessId } = await setup();
+  expect(await owner.query(api.inventory.comparison, { businessId })).toEqual({
+    warehouse: "Local",
+    baselines: [],
+    at: null,
+    rows: [],
+  });
+});
+
 test("December 7 closing inventory is owned, report-matched, idempotent and subtracts only subsequent movements", async () => {
   vi.setSystemTime(new Date("2026-12-08T21:15:00Z"));
   const { t, owner, businessId } = await setup();

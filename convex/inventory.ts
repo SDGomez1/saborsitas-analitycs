@@ -12,7 +12,12 @@ import { requireBusiness } from "./access";
 import { inventoryCatalog } from "./inventoryCatalog";
 import { isCategoryBProduct } from "../lib/dispapeles-matching.mjs";
 import { queueInventorySync } from "./vendty";
-import { buildStock, localTime, variantKey } from "../lib/inventory-stock.mjs";
+import {
+  buildStock,
+  buildStockComparison,
+  localTime,
+  variantKey,
+} from "../lib/inventory-stock.mjs";
 import { addDays, businessDay } from "../lib/vendty-schedule.mjs";
 import {
   matchOpeningInventory,
@@ -455,6 +460,114 @@ export const forecastContext = internalQuery({
       hasReview: purchases.some((row: any) => row.status === 'review'),
       purchasesPending: data.purchasesPending,
     };
+  },
+});
+
+export const comparison = query({
+  args: { businessId: v.id("businesses"), at: v.optional(v.number()) },
+  handler: async (ctx, { businessId, at }) => {
+    const data = await inventoryContext(ctx, businessId);
+    const {
+      business,
+      settings,
+      events,
+      purchases,
+      mappings,
+      gmail,
+      ledger,
+      through,
+    } = data;
+    const baselines = [
+      ...new Set<number>(
+        events
+          .filter(
+            (event: any) =>
+              event.kind === "count" &&
+              event.warehouse === settings?.warehouse &&
+              event.at <= Date.now(),
+          )
+          .map((event: any) => event.at),
+      ),
+    ].sort((a, b) => b - a);
+    const selectedAt = at ?? baselines[0] ?? null;
+    if (at !== undefined && !baselines.includes(at))
+      throw new ConvexError("Selecciona un conteo registrado en esta bodega.");
+    const result = {
+      warehouse: settings?.warehouse ?? null,
+      baselines,
+      at: selectedAt,
+    };
+    if (!settings || selectedAt === null) return { ...result, rows: [] };
+    const codes = new Set(
+      events
+        .filter(
+          (event: any) =>
+            event.kind === "count" &&
+            event.warehouse === settings.warehouse &&
+            event.at === selectedAt,
+        )
+        .map((event: any) => event.code),
+    );
+    const previous = new Map<string, number>();
+    for (const event of events)
+      if (
+        event.kind === "count" &&
+        event.warehouse === settings.warehouse &&
+        codes.has(event.code) &&
+        event.at < selectedAt
+      )
+        previous.set(
+          event.code,
+          Math.max(previous.get(event.code) ?? -Infinity, event.at),
+        );
+    const start = previous.size
+      ? businessDay(Math.min(...previous.values()))
+      : null;
+    const facts =
+      business.activeImportId && start
+        ? (
+            await bounded(
+              ctx.db.query("facts").withIndex("by_generation_kind_day", (q) =>
+                q
+                  .eq("generation", business.activeImportId!)
+                  .eq("kind", "product")
+                  .gte("day", start)
+                  .lte("day", businessDay(selectedAt - 1)),
+              ),
+              12000,
+            )
+          ).map((row: any) => row.data)
+        : [];
+    const rows = buildStockComparison({
+      at: selectedAt,
+      events,
+      purchases,
+      mappings,
+      facts,
+      warehouse: settings.warehouse,
+      ranges: ledger?.ranges ?? [],
+      salesThrough: business.activeImportId ? through : null,
+      purchasesPending:
+        !gmail?.lastSyncAt ||
+        gmail.lastSyncAt < selectedAt ||
+        gmail.status === "syncing",
+    });
+    if (business.activeImportId)
+      for (const row of rows) {
+        if (row.name !== row.code) continue;
+        const fact = await ctx.db
+          .query("facts")
+          .withIndex("by_generation_product_catalog", (q) =>
+            q
+              .eq("generation", business.activeImportId!)
+              .eq("kind", "product")
+              .eq("data.warehouse", settings.warehouse)
+              .eq("data.key", row.code),
+          )
+          .first();
+        if (typeof fact?.data.label === "string") row.name = fact.data.label;
+      }
+    return { ...result, rows };
   },
 });
 

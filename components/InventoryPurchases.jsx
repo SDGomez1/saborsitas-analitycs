@@ -4,6 +4,7 @@ import { usePaginatedQuery, useQuery } from "convex/react";
 import { Activity, useState } from "react";
 import InventoryDashboard from "./InventoryDashboard.jsx";
 import InventoryStock from "./InventoryStock.jsx";
+import InventoryComparison from "./InventoryComparison.jsx";
 import InventoryForecast from "./InventoryForecast.jsx";
 import DateRangePicker from "./DateRangePicker.jsx";
 import { validateInventoryRange } from "../lib/inventory-insights.mjs";
@@ -316,6 +317,13 @@ export default function InventoryPurchases({ businessId }) {
           Inventario actual
         </Button>
         <Button
+          variant={view === "comparison" ? "default" : "outline"}
+          aria-pressed={view === "comparison"}
+          onClick={() => setView("comparison")}
+        >
+          Comparar conteos
+        </Button>
+        <Button
           variant={view === "forecast" ? "default" : "outline"}
           aria-pressed={view === "forecast"}
           onClick={() => setView("forecast")}
@@ -339,6 +347,8 @@ export default function InventoryPurchases({ businessId }) {
       </div>
       {view === "stock" ? (
         <InventoryStock businessId={businessId} />
+      ) : view === "comparison" ? (
+        <InventoryComparison key={businessId} businessId={businessId} />
       ) : view === "metrics" ? (
         <InventoryDashboard businessId={businessId} />
       ) : view === "orders" ? (
