@@ -1355,7 +1355,7 @@
   outline-offset: 3px;
 }
 .inventory-desktop-table {
-  min-width: 1240px;
+  min-width: 680px;
   border-collapse: separate;
   border-spacing: 0;
   font-variant-numeric: tabular-nums;
@@ -1430,13 +1430,13 @@
 .inventory-desktop-table td:not(:nth-child(3)) {
   white-space: nowrap;
 }
-.inventory-cost {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-}
-.inventory-cost + .inventory-cost {
-  margin-top: 6px;
+.inventory-controls .summary-controls-main input {
+  height: 36px;
+  font-size: 13px;
+  border: 1px solid color-mix(in srgb, var(--foreground) 20%, transparent);
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: 0 2px 0 rgb(0 0 0 / 0.06);
 }
 .cloud-password-form [data-slot="alert"] {
   grid-column: 1/-1;

@@ -19,19 +19,13 @@ import {
 import {
   formatMoney as money,
   formatNumber as number,
-  formatQuantity,
   formatPercent as percent,
   formatDay,
 } from "../lib/analytics-display.mjs";
 import { validateInventoryRange } from "../lib/inventory-insights.mjs";
+import { addDays, businessDay } from "../lib/vendty-schedule.mjs";
 
 const units = (value) => number(BigInt(value));
-const projectedUnits = (value) => {
-  const scaled = BigInt(value);
-  return formatQuantity(
-    `${scaled / 1000000n}.${String(scaled % 1000000n).padStart(6, "0")}`,
-  );
-};
 const variant = (product) =>
   `${product.name}${product.options ? ` · ${product.options}` : ""}`;
 const at = (value) =>
@@ -45,11 +39,13 @@ function PurchaseTrend({ weeks }) {
   );
   return (
     <Card className="cloud-card p-6!">
-      <div className="cloud-section-title">
+      <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div>
           <h2>Compras registradas por semana</h2>
-          <p>
-            Las semanas sin correos importados no confirman ausencia de compras.
+          <p className="mt-1 text-sm text-muted-foreground">
+            {mode === "total"
+              ? "Valor comprado en pesos colombianos, con envío e impuestos."
+              : "Presentaciones compradas al proveedor, incluidas cajas."}
           </p>
         </div>
         <div
@@ -74,7 +70,7 @@ function PurchaseTrend({ weeks }) {
         </div>
       </div>
       <ul
-        className="max-h-96 space-y-3 overflow-y-auto"
+        className="max-h-[32rem] space-y-5 overflow-y-auto pr-2"
         aria-label={
           mode === "total"
             ? "Valor de compras por semana"
@@ -82,34 +78,44 @@ function PurchaseTrend({ weeks }) {
         }
       >
         {weeks.map((week) => (
-          <li
-            key={week.start}
-            className="grid grid-cols-1 gap-2 sm:grid-cols-[11rem_1fr_10rem] sm:items-center"
-          >
-            <span className="text-sm">
-              {formatDay(week.from)} – {formatDay(week.to)}
-            </span>
+          <li key={week.start} className="space-y-2">
+            <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
+              <div>
+                <span className="text-sm font-medium">
+                  {formatDay(week.from)} – {formatDay(week.to)}
+                </span>
+                <span className="block text-xs text-muted-foreground">
+                  {number(week.orderCount)}{" "}
+                  {week.orderCount === 1 ? "pedido" : "pedidos"}
+                </span>
+              </div>
+              <strong className="text-base tabular-nums">
+                {week.orderCount
+                  ? mode === "total"
+                    ? money(week.total)
+                    : `${units(week.quantity)} unidades`
+                  : "Sin registros"}
+              </strong>
+            </div>
             <span
-              className="h-3 overflow-hidden rounded bg-muted"
+              className="block h-5 overflow-hidden rounded-md bg-muted"
               aria-hidden="true"
             >
               <span
-                className="block h-full rounded bg-primary"
+                className="block h-full rounded-md bg-primary"
                 style={{
                   width: `${Number((BigInt(week[mode]) * 10000n) / maximum) / 100}%`,
                 }}
               />
             </span>
-            <span className="text-sm sm:text-right">
-              {week.orderCount
-                ? mode === "total"
-                  ? money(week.total)
-                  : `${units(week.quantity)} unidades`
-                : "Sin registros"}
-            </span>
           </li>
         ))}
       </ul>
+      <p className="mt-5 border-t pt-3 text-xs text-muted-foreground">
+        Semanas de lunes a domingo, limitadas al período elegido. Las barras
+        comparten la misma escala. Sin registros no significa que no hubo
+        compras.
+      </p>
     </Card>
   );
 }
@@ -275,69 +281,16 @@ function PurchaseAssociations({ data }) {
   );
 }
 
-function PurchaseForecast({ data }) {
-  const forecast = data.forecast;
-  return (
-    <Card className="cloud-card p-6!">
-      <h2>Próximo pedido registrado</h2>
-      <p className="mb-4">
-        Tamaño y valor estimados según tus pedidos anteriores.
-      </p>
-      {!forecast ? (
-        <p>
-          Se necesitan 13 pedidos recibidos. Hay {number(data.orderCount)} en el
-          período.
-        </p>
-      ) : (
-        <>
-          <p className="mb-4">
-            Base: {number(forecast.orderCount)} pedidos seleccionados, hasta{" "}
-            {at(forecast.latestAt)}.
-          </p>
-          <div className="grid gap-4 md:grid-cols-2">
-            {[
-              ["Unidades de compra", forecast.quantity, projectedUnits],
-              ["Valor total", forecast.total, money],
-            ].map(([label, projection, format]) => (
-              <div key={label} className="rounded-lg border p-4">
-                <h3>{label}</h3>
-                <strong className="text-2xl">{format(projection.point)}</strong>
-                <p>
-                  Método:{" "}
-                  {projection.method === "recentMean"
-                    ? "promedio de los últimos 5 pedidos"
-                    : "valor del último pedido"}
-                  .
-                </p>
-                <p>
-                  Rango orientativo: {format(projection.low)} a{" "}
-                  {format(projection.high)}.
-                </p>
-              </div>
-            ))}
-          </div>
-          <p className="mt-4 text-sm text-muted-foreground">
-            Los rangos se basan en errores históricos y no garantizan el valor
-            del próximo pedido.
-          </p>
-        </>
-      )}
-      <p className="mt-4 text-sm text-muted-foreground">
-        Esta proyección no indica cuánto reponer. Para eso, usa «Próxima
-        compra». Cantidades en presentaciones del proveedor, incluidas cajas.
-      </p>
-    </Card>
-  );
-}
-
 export default function InventoryDashboard({ businessId }) {
-  const [selection, setSelection] = useState({}),
-    [error, setError] = useState("");
+  const [selection, setSelection] = useState(() => {
+    const to = businessDay();
+    return { from: addDays(to, -6), to };
+  });
+  const [error, setError] = useState("");
   const result = useQuery(api.inventoryPurchases.dashboard, {
     businessId,
     ...selection,
   });
-  const dates = { from: result?.from ?? "", to: result?.to ?? "" };
   const data = result?.data;
   function apply(dates) {
     try {
@@ -359,23 +312,13 @@ export default function InventoryDashboard({ businessId }) {
         <div className="summary-controls mt-4">
           <div className="summary-controls-main">
             <DateRangePicker
-              from={dates.from}
-              to={dates.to}
-              lastDay={result?.to}
+              from={selection.from}
+              to={selection.to}
+              lastDay={businessDay()}
               maxDay={null}
               disabled={!result}
               onChange={apply}
             />
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                setSelection({});
-                setError("");
-              }}
-            >
-              Últimos 90 días registrados
-            </Button>
           </div>
         </div>
         {error && (
@@ -389,15 +332,9 @@ export default function InventoryDashboard({ businessId }) {
             {formatDay(result.to)}. Cantidades en presentaciones del proveedor.
           </p>
         )}
-        {result?.hasReview && (
-          <p className="mt-3" role="status">
-            Hay correos pendientes de revisión. Se excluyen de las métricas;
-            consúltalos en Compras por pedido.
-          </p>
-        )}
       </Card>
       {!result ? (
-        <p role="status">Calculando compras, patrones y proyecciones…</p>
+        <p role="status">Calculando compras y patrones…</p>
       ) : result.error ? (
         <Card className="cloud-card p-6!" role="alert">
           {result.error}
@@ -464,7 +401,6 @@ export default function InventoryDashboard({ businessId }) {
           <PurchaseTrend weeks={data.weeks} />
           <PurchaseProducts products={data.products} />
           <PurchaseAssociations data={data} />
-          <PurchaseForecast data={data} />
         </>
       )}
     </section>
