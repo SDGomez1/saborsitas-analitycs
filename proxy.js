@@ -4,14 +4,13 @@ import { safeReturnTo, signInHref } from "./lib/auth-return.mjs";
 
 const authenticatedProxy = nextAuth?.convexAuthNextjsProxy(
   async (request, auth) => {
-    const signedIn = await auth.isAuthenticated();
     if (request.nextUrl.pathname === "/signin") {
-      if (signedIn)
+      if (await auth.isAuthenticated())
         return nextAuth.nextjsProxyRedirect(
           request,
           safeReturnTo(request.nextUrl.searchParams.get("returnTo")),
         );
-    } else if (!signedIn)
+    } else if (!(await auth.getToken()))
       return nextAuth.nextjsProxyRedirect(
         request,
         signInHref(`${request.nextUrl.pathname}${request.nextUrl.search}`),

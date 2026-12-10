@@ -4,7 +4,6 @@ import { readFileSync } from "node:fs";
 import { analyzeTransactions } from "../lib/transactions-model.js";
 import {
   localHref,
-  localViewFromSegments,
   localViews,
   readLocalNavigation,
 } from "../lib/local-navigation.mjs";
@@ -25,12 +24,9 @@ const parse = (href) => new URL(href, "https://example.test");
 test("every local screen has a valid reloadable route", () => {
   for (const view of localViews) {
     const url = parse(localHref(view));
-    const segments = url.pathname.split("/").slice(2);
-    assert.equal(localViewFromSegments(segments), view);
+    assert.equal(url.pathname, view === "summary" ? "/local" : `/local/${view}`);
   }
-  assert.equal(localViewFromSegments(["missing"]), null);
-  assert.equal(localViewFromSegments(["invoices", "unexpected"]), null);
-  assert.equal(localViewFromSegments(["summary"]), null);
+  assert.throws(() => localHref("missing"));
   assert.throws(() => localHref("https://evil.test"));
 });
 

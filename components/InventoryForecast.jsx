@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useForecastState } from "./BusinessContext.jsx";
 import { useAction, useQuery } from "convex/react";
 import { api } from "../convex/_generated/api";
 import { Card } from "./ui/card";
@@ -38,10 +38,15 @@ const methods = {
 export default function InventoryForecast({ businessId }) {
   const calculate = useAction(api.inventoryForecast.calculate);
   const business = useQuery(api.businesses.current, {});
-  const [days, setDays] = useState("");
-  const [request, setRequest] = useState({});
-  const [copyState, setCopyState] = useState({});
-  const pending = useRef(false);
+  const {
+    days,
+    setDays,
+    request,
+    setRequest,
+    copyState,
+    setCopyState,
+    pending,
+  } = useForecastState();
   const key = JSON.stringify([businessId, days]);
   const result = request.key === key ? request.result : null;
   const loading = request.key === key && request.loading;

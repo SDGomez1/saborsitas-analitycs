@@ -1,6 +1,6 @@
 import {readFile} from 'node:fs/promises';
 import {afterEach,beforeEach,expect,test,vi} from 'vitest';
-import {createAuthBackend,sessionIdentity} from './auth-helpers';
+import {createAuthBackend,seedBusiness,sessionIdentity} from './auth-helpers';
 import {api,internal} from '../convex/_generated/api';
 import {copySnapshotForDelivery} from '../convex/aws';
 
@@ -19,7 +19,7 @@ async function setup(){
   const result=await t.mutation(api.auth.signInWithUsernamePassword,{username:email,password});
   if(result.status!=='complete')throw Error('Authentication failed');
   const user=t.withIdentity(sessionIdentity(result.tokens));
-  const businessId=await user.mutation(api.businesses.create,{name:'Prueba'});
+  const businessId=await seedBusiness(user,'Prueba');
   return {t,user,businessId};
 }
 

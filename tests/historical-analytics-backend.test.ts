@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { createAuthBackend, sessionIdentity } from "./auth-helpers";
+import { createAuthBackend, seedBusiness, sessionIdentity } from "./auth-helpers";
 import { api, internal } from "../convex/_generated/api";
 import { buildFacts } from "../lib/analytics.mjs";
 
@@ -24,9 +24,7 @@ async function setup() {
   });
   if (login.status !== "complete") throw Error("Authentication failed");
   const owner = t.withIdentity(sessionIdentity(login.tokens));
-  const businessId = await owner.mutation(api.businesses.create, {
-    name: "Summary",
-  });
+  const businessId = await seedBusiness(owner, "Summary");
   const invoices = [
     {
       key: "a",

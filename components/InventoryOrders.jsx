@@ -1,17 +1,7 @@
 "use client";
-import { useRouteSearchParams } from "./useRouteSearchParams";
 
 import { usePaginatedQuery, useQuery } from "convex/react";
-import { Activity, useRef, useState } from "react";
-import Link from "next/link";
-import {
-  inventoryRoutes,
-  workspaceHref,
-} from "../lib/workspace-navigation.mjs";
-import InventoryDashboard from "./InventoryDashboard.jsx";
-import InventoryStock from "./InventoryStock.jsx";
-import InventoryComparison from "./InventoryComparison.jsx";
-import InventoryForecast from "./InventoryForecast.jsx";
+import { useState } from "react";
 import DateRangePicker from "./DateRangePicker.jsx";
 import { validateInventoryRange } from "../lib/inventory-insights.mjs";
 import { addDays, businessDay } from "../lib/vendty-schedule.mjs";
@@ -36,7 +26,7 @@ const money = new Intl.NumberFormat("es-CO", {
 });
 const amount = (cents) => money.format(cents / 100);
 
-function InventoryOrderList({ businessId }) {
+export default function InventoryOrders({ businessId }) {
   const [selection, setSelection] = useState(() => {
     const to = businessDay();
     return { from: addDays(to, -6), to };
@@ -266,69 +256,5 @@ function InventoryOrderList({ businessId }) {
         </Button>
       )}
     </div>
-  );
-}
-
-export default function InventoryPurchases({ businessId, view: activeView }) {
-  const searchParams = useRouteSearchParams();
-  const lastView = useRef("stock");
-  if (activeView) lastView.current = activeView;
-  const view = activeView || lastView.current;
-  const hrefFor = (key) => workspaceHref(inventoryRoutes[key], searchParams);
-  return (
-    <>
-      <nav
-        className="mb-4 flex flex-wrap gap-2"
-        aria-label="Vistas de inventario"
-      >
-        <Button
-          variant={view === "stock" ? "default" : "outline"}
-          aria-current={view === "stock" ? "page" : undefined}
-          asChild
-        >
-          <Link href={hrefFor("stock")}>Inventario actual</Link>
-        </Button>
-        <Button
-          variant={view === "comparison" ? "default" : "outline"}
-          aria-current={view === "comparison" ? "page" : undefined}
-          asChild
-        >
-          <Link href={hrefFor("comparison")}>Comparar conteos</Link>
-        </Button>
-        <Button
-          variant={view === "forecast" ? "default" : "outline"}
-          aria-current={view === "forecast" ? "page" : undefined}
-          asChild
-        >
-          <Link href={hrefFor("forecast")}>Próxima compra</Link>
-        </Button>
-        <Button
-          variant={view === "orders" ? "default" : "outline"}
-          aria-current={view === "orders" ? "page" : undefined}
-          asChild
-        >
-          <Link href={hrefFor("orders")}>Compras por pedido</Link>
-        </Button>
-        <Button
-          variant={view === "metrics" ? "default" : "outline"}
-          aria-current={view === "metrics" ? "page" : undefined}
-          asChild
-        >
-          <Link href={hrefFor("metrics")}>Análisis de compras</Link>
-        </Button>
-      </nav>
-      {view === "stock" ? (
-        <InventoryStock businessId={businessId} />
-      ) : view === "comparison" ? (
-        <InventoryComparison key={businessId} businessId={businessId} />
-      ) : view === "metrics" ? (
-        <InventoryDashboard businessId={businessId} />
-      ) : view === "orders" ? (
-        <InventoryOrderList businessId={businessId} />
-      ) : null}
-      <Activity mode={view === "forecast" ? "visible" : "hidden"}>
-        <InventoryForecast key={businessId} businessId={businessId} />
-      </Activity>
-    </>
   );
 }

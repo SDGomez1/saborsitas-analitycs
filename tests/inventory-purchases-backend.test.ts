@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
-import {createAuthBackend, sessionIdentity} from './auth-helpers';
+import {createAuthBackend, seedBusiness, sessionIdentity} from './auth-helpers';
 import {api, internal} from '../convex/_generated/api';
 import {encryptTokens} from '../lib/gmail-security.mjs';
 import {inventoryQuery} from '../lib/inventory-order-source.mjs';
@@ -28,7 +28,7 @@ async function setup() {
   const signedIn = await t.mutation(api.auth.signInWithUsernamePassword, {username:email, password});
   if (signedIn.status !== 'complete') throw Error('Sign-in failed');
   const owner = t.withIdentity(sessionIdentity(signedIn.tokens));
-  const businessId = await owner.mutation(api.businesses.create, {name:'Test inventory'});
+  const businessId = await seedBusiness(owner, 'Test inventory');
   const encryptedTokens = encryptTokens({accessToken:'access', refreshToken:'refresh', expiresAt:Date.now() + 3600000}, key);
   const connectionId = await t.mutation(internal.gmailData.saveConnection, {businessId, userId, epoch:0, email, encryptedTokens});
   return {t, owner, businessId, connectionId};

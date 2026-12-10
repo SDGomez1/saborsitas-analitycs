@@ -1,19 +1,15 @@
 import Link from "next/link";
-import { localViewFromSegments } from "../../../lib/local-navigation.mjs";
 import { Card } from "@/components/ui/card";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { connection } from "next/server";
-import { notFound, redirect } from "next/navigation";
+import { redirect } from "next/navigation";
 import { fetchQuery } from "convex/nextjs";
-import { nextAuth } from "../../../lib/auth-nextjs.js";
-import { api } from "../../../convex/_generated/api";
-import Dashboard from "../../../components/Dashboard.jsx";
+import { nextAuth } from "../../lib/auth-nextjs.js";
+import { api } from "../../convex/_generated/api";
+import { LocalReportProvider } from "../../components/LocalReport.jsx";
 
-export default async function LocalPage({ params }) {
-  const { view } = await params;
-  const initialView = localViewFromSegments(view);
-  if (!initialView) notFound();
+export default async function LocalLayout({ children }) {
   await connection();
   if (!process.env.NEXT_PUBLIC_CONVEX_URL) redirect("/signin");
   const token = await nextAuth.convexAuthNextjsAccessToken();
@@ -56,7 +52,7 @@ export default async function LocalPage({ params }) {
     );
   }
   return (
-    <>
+    <LocalReportProvider data={JSON.parse(contents)}>
       <div className="cloud-local-banner">
         <Link href="/">Volver al espacio de trabajo</Link>
         <span>
@@ -64,8 +60,8 @@ export default async function LocalPage({ params }) {
         </span>
       </div>
       <div className="legacy-dashboard">
-        <Dashboard data={JSON.parse(contents)} initialView={initialView} />
+        {children}
       </div>
-    </>
+    </LocalReportProvider>
   );
 }

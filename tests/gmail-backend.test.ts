@@ -1,5 +1,5 @@
 import {afterEach,beforeEach,expect,test,vi} from 'vitest';
-import {createAuthBackend,sessionIdentity} from './auth-helpers';
+import {createAuthBackend,seedBusiness,sessionIdentity} from './auth-helpers';
 import {api,internal} from '../convex/_generated/api';
 
 const email='owner@example.test';
@@ -14,7 +14,7 @@ async function setup(){
   const signedIn=await t.mutation(api.auth.signInWithUsernamePassword,{username:email,password});
   if(signedIn.status!=='complete')throw Error('Sign-in failed');
   const owner=t.withIdentity(sessionIdentity(signedIn.tokens));
-  const businessId=await owner.mutation(api.businesses.create,{name:'Test business'});
+  const businessId=await seedBusiness(owner,'Test business');
   return {t,owner,userId,businessId};
 }
 

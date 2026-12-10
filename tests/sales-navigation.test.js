@@ -1,36 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {
-  inventoryRoutes,
-  salesNavigation,
-  workspaceHref,
-  workspaceRoute,
-  workspaceRoutes,
-} from "../lib/workspace-navigation.mjs";
-
-test("every workspace and inventory screen has a distinct reloadable route", () => {
-  for (const [view, path] of Object.entries(workspaceRoutes)) {
-    assert.equal(workspaceRoute(path).view, view);
-  }
-  for (const [inventoryView, path] of Object.entries(inventoryRoutes)) {
-    assert.deepEqual(workspaceRoute(path), {
-      view: "inventory",
-      inventoryView,
-    });
-  }
-  for (const path of [
-    "/unknown",
-    "/products/unknown",
-    "/inventory/unknown",
-    "/signin",
-    "/local",
-  ]) {
-    assert.equal(workspaceRoute(path), null);
-  }
-});
+import { salesNavigation, salesHref } from "../lib/sales-navigation.mjs";
 
 test("drilling into a day keeps independent history URLs with filters and details", () => {
-  const summary = workspaceHref("/", "", {
+  const summary = salesHref("/", "", {
     from: "2026-12-03",
     to: "2026-12-09",
     warehouse: "Local A & B",
@@ -38,12 +11,12 @@ test("drilling into a day keeps independent history URLs with filters and detail
     interval: "week",
   });
   const before = new URL(summary, "https://example.com");
-  const invoices = workspaceHref("/invoices", before.searchParams, {
+  const invoices = salesHref("/invoices", before.searchParams, {
     from: "2026-12-04",
     to: "2026-12-04",
     hour: "09",
   });
-  const detail = workspaceHref(
+  const detail = salesHref(
     "/invoices",
     new URL(invoices, before).searchParams,
     { invoice: "invoice-id" },
@@ -67,13 +40,13 @@ test("moving sections keeps filters and removes irrelevant detail selections", (
     payment: "QR",
     unknown: "discard",
   });
-  const products = workspaceHref("/products", source);
+  const products = salesHref("/products", source);
   assert.equal(
     salesNavigation(new URL(products, "https://example.com").search).product,
     "A & B/#",
   );
   assert.ok(!products.includes("invoice="));
-  const inventory = workspaceHref("/inventory/forecast", source);
+  const inventory = salesHref("/inventory/forecast", source);
   assert.equal(inventory, "/inventory/forecast?from=2026-12-01&payment=QR");
 });
 
@@ -95,7 +68,7 @@ test("untrusted query values cannot change filter types or introduce invalid dat
     invoice: "",
   });
   assert.equal(
-    workspaceHref("/", "scope=all&comparison=previous&breakdown=none"),
+    salesHref("/", "scope=all&comparison=previous&breakdown=none"),
     "/",
   );
 });
