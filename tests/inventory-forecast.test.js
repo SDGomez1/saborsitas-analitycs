@@ -369,7 +369,8 @@ test("short history and insufficient horizon validation never produce a purchase
   const row = buildPurchaseForecast(data).products[0];
   assert.equal(row.suggested, null);
   assert.equal(row.projection.evaluated, false);
-  assert.throws(() => buildPurchaseForecast({ ...data, days: 1 }), /2 a 90/);
+  for (const days of [0, -1, 1.5, 91])
+    assert.throws(() => buildPurchaseForecast({ ...data, days }), /1 a 90/);
 });
 
 test("an AA product with a physical count but no sales history remains visible without an invented forecast", () => {

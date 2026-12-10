@@ -129,7 +129,7 @@ export default function InventoryForecast({ businessId }) {
               id="forecast-days"
               className="mt-2 max-w-xs"
               type="number"
-              min="2"
+              min="1"
               max="90"
               step="1"
               placeholder="Usar días configurados"
@@ -175,7 +175,7 @@ export default function InventoryForecast({ businessId }) {
               </h2>
               <p>
                 {purchaseRows.length} productos · Cobertura de {result.days}{" "}
-                días
+                {result.days === 1 ? "día" : "días"}
               </p>
             </div>
             <Button

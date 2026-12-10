@@ -119,7 +119,7 @@ async function setup() {
   return { t, owner, businessId, snapshot };
 }
 
-test("forecast uses the entire archive with no hot sales rows or database writes", async () => {
+test.each([undefined, 1])("forecast for %s days uses the entire archive with no hot sales rows or database writes", async (days) => {
   const { t, owner, businessId } = await setup();
   const before = await t.run(async (ctx) => ({
     business: await ctx.db.get(businessId),
@@ -128,14 +128,17 @@ test("forecast uses the entire archive with no hot sales rows or database writes
   }));
   const result = await owner.action(api.inventoryForecast.calculate, {
     businessId,
+    ...(days === undefined ? {} : { days }),
   });
   expect(result).toMatchObject({
     from: "2026-10-01",
     to: "2026-11-29",
-    days: 3,
-    totalSuggested: 5,
+    days: days ?? 3,
+    totalSuggested: days === 1 ? 1 : 5,
     revision: 1,
   });
+  expect(result.until - result.through).toBe((days ?? 3) * 86400000);
+  expect(result.products[0].projection.demand).toBe((days ?? 3) * 2);
   expect(result.products[0].projection.observedDays).toBe(60);
   expect(readSnapshot).toHaveBeenCalledExactlyOnceWith(
     `snapshots/${businessId}/full.json`,
@@ -179,10 +182,10 @@ test("authorization happens before archive access, including foreign businesses"
 
 test("horizon validation and snapshot ownership fail before downloading", async () => {
   const { t, owner, businessId } = await setup();
-  for (const days of [0, 1, 91, 2.5])
+  for (const days of [0, -1, 91, 1.5])
     await expect(
       owner.action(api.inventoryForecast.calculate, { businessId, days }),
-    ).rejects.toThrow("2 y 90");
+    ).rejects.toThrow("1 y 90");
   await t.run((ctx) =>
     ctx.db.patch(businessId, {
       snapshotKey: "snapshots/other-business/full.json",

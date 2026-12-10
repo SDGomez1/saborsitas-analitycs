@@ -25,11 +25,11 @@ export const calculate = action({
     if (
       !settings ||
       !Number.isInteger(horizon) ||
-      horizon! < 2 ||
+      horizon! < 1 ||
       horizon! > 90
     )
       throw new ConvexError(
-        "Configura el inventario y una cobertura entre 2 y 90 días.",
+        "Configura el inventario y una cobertura entre 1 y 90 días.",
       );
     if (business.timezone !== "America/Bogota")
       throw new ConvexError(
