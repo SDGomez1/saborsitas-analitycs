@@ -141,6 +141,24 @@ test('Dispapeles full and history sync extracts ZIP PDFs, deduplicates deliverie
   expect(await owner.query(api.imports.list, {businessId})).toEqual([]);
 });
 
+test('reprocessing a corrected invoice replaces only its failed parse and never duplicates stock', async () => {
+  const {t, owner, businessId, connectionId} = await setup();
+  await t.mutation(internal.gmailData.claim, {connectionId, lease:'retry'});
+  const args = {connectionId, lease:'retry', messageId:'invoice-retry', orderNumber:invoiceNumber, source:'dispapeles' as const};
+  const id = await t.mutation(internal.inventoryPurchases.receive, {...args, error:'Old parser did not support multiple cases'});
+  expect(await t.mutation(internal.inventoryPurchases.receive, {...args, order:beverageOrder()})).toBe(id);
+  expect(await t.mutation(internal.inventoryPurchases.receive, {...args, order:beverageOrder()})).toBe(id);
+  const result = await owner.query(api.inventoryPurchases.list, {businessId,paginationOpts:{numItems:20,cursor:null}});
+  expect(result.page).toHaveLength(1);
+  expect(result.page[0]).toMatchObject({status:'received',order:{orderNumber:invoiceNumber}});
+  expect(result.page[0].error).toBeUndefined();
+  expect(await t.query(internal.gmailData.processedMessages,{connectionId,messageIds:['invoice-retry','new-invoice']})).toEqual(['invoice-retry']);
+  await expect(t.mutation(internal.gmailData.restart, {connectionId})).rejects.toThrow('sincronización actual');
+  await t.mutation(internal.gmailData.checkpoint, {connectionId, lease:'retry', patch:{complete:true, historyId:'100'}});
+  await t.mutation(internal.gmailData.restart, {connectionId});
+  expect((await t.query(internal.gmailData.connection, {connectionId}))?.historyId).toBeUndefined();
+});
+
 test('beverage mappings use the current warehouse catalog, preserve existing choices and allow reviewed B relationships', async () => {
   const {t, owner, businessId, connectionId} = await setup();
   const order = beverageOrder();

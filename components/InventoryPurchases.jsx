@@ -256,6 +256,7 @@ function InventoryOrderList({ businessId }) {
                         <dt>Total parcial</dt>
                         <dd>{amount(purchase.order.subtotalCents)}</dd>
                       </div>
+                      {!!purchase.order.roundingCents && <div><dt>Redondeo del PDF incluido en el total parcial</dt><dd>{amount(purchase.order.roundingCents)}</dd></div>}
                       <div>
                         <dt>Envío</dt>
                         <dd>{amount(purchase.order.shippingCents)}</dd>

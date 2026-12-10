@@ -87,7 +87,11 @@ export const syncMailbox=internalAction({args:{connectionId:v.id("gmailConnectio
       page=await google(`${API}/messages?${params}`,tokens.accessToken);
     }
     const ids:string[]=mode==="full"?(page.messages??[]).map((item:any)=>item.id):[...new Set<string>((page.history??[]).flatMap((entry:any)=>(entry.messagesAdded??[]).map((item:any)=>item.message.id)))];
+    const processed=new Set<string>();
+    for(let offset=0;offset<ids.length;offset+=100)
+      for(const id of await ctx.runQuery(internal.gmailData.processedMessages,{connectionId,messageIds:ids.slice(offset,offset+100)}))processed.add(id);
     for(const messageId of ids){
+      if(processed.has(messageId))continue;
       let message:any;
       try{message=await google(`${API}/messages/${encodeURIComponent(messageId)}?format=full`,tokens.accessToken);}catch(error){if(error instanceof GmailError&&error.status===404)continue;throw error;}
       const orderNumber=inventoryOrderNumber(message.payload);
@@ -126,7 +130,7 @@ export const syncMailbox=internalAction({args:{connectionId:v.id("gmailConnectio
     const historyId=mode==="full"?baseline:page.historyId;
     if(!historyId)throw new Error("Gmail no devolvió un punto de sincronización válido.");
     const saved=await ctx.runMutation(internal.gmailData.checkpoint,{connectionId,lease,patch:{encryptedTokens:encryptTokens(tokens,settings.key),...(complete?{historyId}:{}),syncMode:mode,syncStartHistoryId:startHistoryId,syncHistoryId:baseline,pageToken:page.nextPageToken,complete}});
-    if(saved&&!complete)await ctx.scheduler.runAfter(1000,internal.gmailActions.syncMailbox,{connectionId});
+    if(saved&&!complete)await ctx.scheduler.runAfter(10000,internal.gmailActions.syncMailbox,{connectionId});
   }catch(error){
     const reconnect=error instanceof GmailError&&error.reconnect;
     const message=error instanceof GmailError?error.message:"No se pudo completar la sincronización. Comprueba la configuración de Gmail.";

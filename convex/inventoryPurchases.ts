@@ -53,10 +53,13 @@ export const receive = internalMutation({
     if (order && source !== order.source) throw new Error('El proveedor del pedido no coincide.');
     const businessId = connection.businessId, mailbox = connection.email;
     const prior = await ctx.db.query('inventoryPurchases').withIndex('by_message', q => q.eq('businessId', businessId).eq('mailbox', mailbox).eq('messageId', messageId)).unique();
-    if (prior) return prior._id;
+    if (prior && !(source === 'dispapeles' && prior.source === source && prior.status === 'review' && !prior.order && order)) return prior._id;
     const received = await ctx.db.query('inventoryPurchases').withIndex('by_order', q => q.eq('businessId', businessId).eq('orderNumber', orderNumber).eq('status', 'received')).unique();
     if (order && received) {
-      if (JSON.stringify(order) === JSON.stringify(received.order)) return received._id;
+      if (JSON.stringify(order) === JSON.stringify(received.order)) {
+        if (prior) await ctx.db.delete(prior._id);
+        return received._id;
+      }
       error = 'Ya existe un pedido recibido con este número y datos diferentes. Revisa el correo antes de registrarlo.';
     }
     if (order?.source === 'dispapeles' && !error) {
@@ -71,6 +74,11 @@ export const receive = internalMutation({
         if (!previous && product) await ctx.db.insert('inventoryMappings', {businessId, key, components:[{code:product.code, units:item.unitsPerPack!}], revision:1});
       }
     }
-    return await ctx.db.insert('inventoryPurchases', {businessId, mailbox, messageId, orderNumber, source, status:error ? 'review' : 'received', order, error, createdAt:Date.now()});
+    const fields = {businessId, mailbox, messageId, orderNumber, source, status:error ? 'review' as const : 'received' as const, order, error, createdAt:prior?.createdAt ?? Date.now()};
+    if (prior) {
+      await ctx.db.patch(prior._id, fields);
+      return prior._id;
+    }
+    return await ctx.db.insert('inventoryPurchases', fields);
   }
 });

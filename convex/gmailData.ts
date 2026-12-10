@@ -44,6 +44,21 @@ export const connection=internalQuery({args:{connectionId:v.id("gmailConnections
 
 export const listConnections=internalQuery({args:{},handler:async(ctx)=>await ctx.db.query("gmailConnections").collect()});
 
+export const processedMessages=internalQuery({args:{connectionId:v.id('gmailConnections'),messageIds:v.array(v.string())},handler:async(ctx,{connectionId,messageIds})=>{
+  if(messageIds.length>100)throw new Error('Demasiados correos para consultar.');
+  const connection=await ctx.db.get(connectionId);
+  if(!connection)return [];
+  const rows=await Promise.all(messageIds.map(messageId=>ctx.db.query('inventoryPurchases').withIndex('by_message',q=>q.eq('businessId',connection.businessId).eq('mailbox',connection.email).eq('messageId',messageId)).unique()));
+  return rows.filter(row=>row?.status==='received').map(row=>row!.messageId);
+}});
+
+export const restart=internalMutation({args:{connectionId:v.id('gmailConnections')},handler:async(ctx,{connectionId})=>{
+  const connection=await ctx.db.get(connectionId);
+  if(!connection||connection.status==='reconnect')throw new Error('La conexión Gmail no está disponible.');
+  if((connection.syncLeaseUntil??0)>Date.now())throw new Error('Espera a que termine la sincronización actual.');
+  await ctx.db.patch(connectionId,{historyId:undefined,syncMode:undefined,pageToken:undefined,syncStartHistoryId:undefined,syncHistoryId:undefined,syncLeaseToken:undefined,syncLeaseUntil:0,status:'connected',lastError:undefined,attempts:0});
+}});
+
 export const claim=internalMutation({
   args:{connectionId:v.id("gmailConnections"),lease:v.string()},
   handler:async(ctx,{connectionId,lease})=>{

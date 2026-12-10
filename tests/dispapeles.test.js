@@ -63,6 +63,52 @@ test('attachment validation rejects missing or ambiguous PDFs and compressed exp
   await assert.rejects(parseDispapelesInvoice(bytes, 'FVNB999'), /no coincide/);
 });
 
+test('multi-case quantities divide total bottle counts and retain the exact discounted line total', () => {
+  const rows = structuredClone(tokens);
+  const change = (x, y, text) => {const token=rows.find(item=>Math.abs(item.x-x)<1&&Math.abs(item.y-y)<1);assert.ok(token);token.text=text;};
+  change(278.19,553.86,'3');
+  change(378.39,553.14,'36');
+  change(477.06,553.14,'63,522');
+  change(478.79,546.9,'-12,704');
+  change(544.7,188.41,'165,534');
+  change(544.7,97.41,'191,595');
+  const order=parseDispapelesPage(rows,number);
+  assert.equal(order.items[0].quantity,3);
+  assert.equal(order.items[0].unitsPerPack,12);
+  assert.equal(order.items[0].totalCents,5081800);
+  assert.equal(order.items[0].unitPriceCents,1693933);
+  assert.equal(order.quantity,11);
+  change(477.06,553.14,'63,523');
+  change(544.7,188.41,'165,535');
+  change(544.7,97.41,'191,596');
+  assert.equal(parseDispapelesPage(rows,number).items[0].totalCents,5081900);
+  change(477.06,553.14,'63,525');
+  assert.throws(()=>parseDispapelesPage(rows,number),/precio/);
+});
+
+test('individual bottles, packaged units, tax markers and disclosed peso rounding retain their distinct meanings', () => {
+  const bottles=structuredClone(tokens);
+  const change=(rows,x,y,text)=>{const item=rows.find(item=>Math.abs(item.x-x)<1&&Math.abs(item.y-y)<1);assert.ok(item);item.text=text;};
+  change(bottles,278.19,553.86,'12');
+  change(bottles,323.03,553.86,'BOT');
+  change(bottles,424.06,553.14,'1.765');
+  change(bottles,56.4805,553.14,'** 001');
+  const bottleOrder=parseDispapelesPage(bottles,number);
+  assert.equal(bottleOrder.items[0].quantity,12);
+  assert.equal(bottleOrder.items[0].unitsPerPack,1);
+  const packs=structuredClone(tokens);
+  change(packs,133,553.25,'12PACK GINGER 400ML');
+  change(packs,323.03,553.86,'PAQ');
+  assert.equal(parseDispapelesPage(packs,number).items[0].unitsPerPack,12);
+  const rounded=structuredClone(tokens);
+  change(rounded,544.7,188.41,'131,654');
+  change(rounded,544.7,97.41,'157,715');
+  assert.equal(parseDispapelesPage(rounded,number).roundingCents,-100);
+  change(rounded,544.7,188.41,'131,645');
+  change(rounded,544.7,97.41,'157,706');
+  assert.throws(()=>parseDispapelesPage(rounded,number),/total/);
+});
+
 test('incomplete rows, changed layouts, wrong dates and inconsistent totals require review', () => {
   for (const mutate of [
     rows => rows.filter(item => item.text !== 'FUZE NEGRO LIMON PET 400 (6)'),
@@ -85,6 +131,10 @@ test('matching keeps sizes, flavors and zero variants separate and never chooses
   assert.equal(matchDispapelesProduct(order.items[0], [...catalog, {code:'BG_DUP', name:'Ginger ALE 400ml'}]), null);
   assert.equal(matchDispapelesProduct(order.items[0], [{code:'AA_10', name:'Ginger ALE 400ml'}]), null);
   assert.equal(matchDispapelesProduct({...order.items[1], name:'COCA-COLA 600ML PET (12)'}, catalog), null);
+  assert.equal(matchDispapelesProduct({name:'AGUA BRISA PET 600ML (24)'},catalog)?.code,'BG_25');
+  assert.equal(matchDispapelesProduct({name:'AGUA BRISA GAS PET 600ML (24)'},catalog),null);
+  assert.equal(matchDispapelesProduct({name:'AGUA BRISA GAS PET 600ML (24)'},[{code:'BG_24',name:'AGUA BRISA CON GAS 600ML'}])?.code,'BG_24');
+  assert.equal(matchDispapelesProduct({name:'SPRITE 400 ML NR (12)'},[{code:'bg_16',name:'Sprite  400ml'}])?.code,'bg_16');
 });
 
 test('beverage receipts use invoice time and unmatched beverages do not invalidate arepa stock', () => {
