@@ -1454,7 +1454,7 @@ function Connections({ businessId, settings }) {
         <div className="cloud-section-title">
           <div>
             <h2>Pedidos de inventario por Gmail</h2>
-            <p>Importa únicamente pedidos confirmados de Sabrositas.</p>
+            <p>Importa pedidos de Sabrositas y facturas de bebidas de Dispapeles.</p>
             <p>Búsqueda automática: lunes, 8:00 a. m. (Colombia).</p>
           </div>
           <Badge
@@ -1487,7 +1487,9 @@ function Connections({ businessId, settings }) {
                   <dd>
                     Correos de noreply@mailer.ww-api.com con asunto
                     «Sabrositas las arepas cuadradas Confirmación de pedido n°»
-                    seguido del número de pedido.
+                    seguido del número de pedido. También facturas de
+                    factura.electronica@dispapeles.com para INDUSTRIA NACIONAL
+                    DE GASEOSAS (NIT 890903858), con el PDF dentro de un ZIP.
                   </dd>
                 </div>
                 <div>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { api } from "../convex/_generated/api";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
@@ -12,6 +12,7 @@ import { Boxes, PackagePlus, CircleAlert, PackageX } from "lucide-react";
 import ProductSortHeader from "./ProductSortHeader";
 import { sortProductRows } from "../lib/product-sort.mjs";
 import { formatProductName } from "../lib/analytics-display.mjs";
+import { matchDispapelesProduct } from "../lib/dispapeles-matching.mjs";
 
 const number = (value) =>
   value == null
@@ -423,6 +424,68 @@ function StockTable({ data }) {
   );
 }
 
+function BeverageMapping({ businessId, item, mapping, catalog }) {
+  const save = useMutation(api.inventory.saveMapping);
+  const suggested = matchDispapelesProduct(item, catalog);
+  const [code, setCode] = useState(mapping?.components[0]?.code ?? suggested?.code ?? '');
+  const [units, setUnits] = useState(String(mapping?.components[0]?.units ?? item.unitsPerPack));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function submit(event) {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      await save({businessId, name:item.name, options:item.options, components:[{code, units:Number(units)}], revision:mapping?.revision ?? 0});
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <form onSubmit={submit} className="grid gap-3 rounded-lg border p-4">
+      <div>
+        <strong>{item.name}</strong>
+        <p className="text-sm text-muted-foreground">Categoría B · {item.options}</p>
+        <p className="text-sm">{mapping ? 'Producto relacionado' : 'Pendiente de relacionar'}</p>
+      </div>
+      <label className="grid gap-1">
+        <span>Producto existente</span>
+        <NativeSelect value={code} onChange={event => setCode(event.target.value)} required disabled={busy || !catalog.length}>
+          <option value="">Selecciona un producto de categoría B</option>
+          {catalog.map(product => <option key={product.code} value={product.code}>{product.name} · {product.code}</option>)}
+        </NativeSelect>
+      </label>
+      <label className="grid gap-1">
+        <span>Unidades de inventario por presentación comprada</span>
+        <Input type="number" min="0.000001" max="100000000" step="0.000001" required value={units} onChange={event => setUnits(event.target.value)} disabled={busy} />
+      </label>
+      <Button type="submit" disabled={busy || !code}>{busy ? 'Guardando…' : 'Guardar relación'}</Button>
+      {error && <p role="alert">{error}</p>}
+    </form>
+  );
+}
+
+function BeverageMappings({ businessId, data }) {
+  const items = data.variants.filter(item => item.category === 'B');
+  if (!items.length) return null;
+  const catalog = [...new Map((data.beverageCatalog ?? []).map(product => [product.code, product])).values()];
+  return (
+    <Card className="cloud-card p-6!">
+      <h2>Productos de facturas Dispapeles</h2>
+      <p>Relaciona cada presentación con un producto existente de categoría B. Las cajas se convierten a unidades según su presentación. La entrada se registra en la fecha de emisión de la factura.</p>
+      {!catalog.length && <p role="status">Configura la bodega e importa ventas con productos de categoría B para relacionarlos.</p>}
+      <div className="mt-4 grid gap-4 md:grid-cols-2">
+        {items.map(item => {
+          const mapping = data.mappings.find(row => row.key === item.key);
+          return <BeverageMapping key={`${item.key}:${mapping?.revision ?? 0}`} businessId={businessId} item={item} mapping={mapping} catalog={catalog} />;
+        })}
+      </div>
+    </Card>
+  );
+}
+
 export default function InventoryStock({ businessId }) {
   const result = useQuery(api.inventory.dashboard, { businessId, refresh: 0 });
   const [lastResult, setLastResult] = useState({
@@ -441,6 +504,8 @@ export default function InventoryStock({ businessId }) {
   return (
     <div className="grid gap-5">
       <StockMetrics data={data} />
+      {data.beverageHasReview && <p role="status">Hay facturas Dispapeles por revisar. Los saldos de bebidas son provisionales hasta revisar esos correos.</p>}
+      <BeverageMappings businessId={businessId} data={data} />
       {data.stock && <StockTable data={data} />}
       {data.settings && (
         <>

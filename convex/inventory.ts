@@ -9,6 +9,8 @@ import { internal } from "./_generated/api";
 import type { QueryCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { requireBusiness } from "./access";
+import { inventoryCatalog } from "./inventoryCatalog";
+import { isCategoryBProduct } from "../lib/dispapeles-matching.mjs";
 import { queueInventorySync } from "./vendty";
 import { buildStock, localTime, variantKey } from "../lib/inventory-stock.mjs";
 import { addDays, businessDay } from "../lib/vendty-schedule.mjs";
@@ -121,7 +123,7 @@ export const saveMapping = mutation({
     revision: v.number(),
   },
   handler: async (ctx, { businessId, name, options, components, revision }) => {
-    await requireBusiness(ctx, businessId);
+    const business = await requireBusiness(ctx, businessId);
     if (
       !name.trim() ||
       name.length > 500 ||
@@ -141,6 +143,12 @@ export const saveMapping = mutation({
         throw new ConvexError("Código Vendty inválido.");
     }
     const key = variantKey(name, options);
+    if (options.startsWith('Dispapeles · ')) {
+      const settings = await settingsFor(ctx, businessId);
+      const catalog = settings ? await inventoryCatalog(ctx, business, settings.warehouse) : [];
+      if (components.length !== 1 || !catalog.some(product => product.code === components[0].code && isCategoryBProduct(product)))
+        throw new ConvexError('Selecciona un producto existente de categoría B.');
+    }
     const previous = await ctx.db
       .query("inventoryMappings")
       .withIndex("by_key", (q) => q.eq("businessId", businessId).eq("key", key))
@@ -255,46 +263,7 @@ export const sync = mutation({
 });
 
 async function openingMatches(ctx: any, business: any, warehouse: string) {
-  if (!business.activeImportId) return matchOpeningInventory([]);
-  const catalog = [];
-  let code: string | null = null;
-  let name: string | null = null;
-  const scope = (q: any) =>
-    q
-      .eq("generation", business.activeImportId)
-      .eq("kind", "product")
-      .eq("data.warehouse", warehouse);
-  while (true) {
-    let row: any =
-      code === null
-        ? null
-        : await ctx.db
-            .query("facts")
-            .withIndex("by_generation_product_catalog", (q: any) =>
-              scope(q).eq("data.key", code).gt("data.label", name),
-            )
-            .first();
-    if (!row)
-      row = await ctx.db
-        .query("facts")
-        .withIndex("by_generation_product_catalog", (q: any) =>
-          code === null ? scope(q) : scope(q).gt("data.key", code),
-        )
-        .first();
-    if (!row) break;
-    if (typeof row.data.key !== "string" || typeof row.data.label !== "string")
-      throw new ConvexError(
-        "El reporte contiene un producto sin código o nombre válido.",
-      );
-    code = row.data.key;
-    name = row.data.label;
-    catalog.push({ code, name });
-    if (catalog.length > 1000)
-      throw new ConvexError(
-        "El catálogo excede el límite de productos. No se asignan coincidencias parciales.",
-      );
-  }
-  return matchOpeningInventory(catalog);
+  return matchOpeningInventory(await inventoryCatalog(ctx, business, warehouse));
 }
 
 export const openingPreview = query({
@@ -473,16 +442,17 @@ export const forecastContext = internalQuery({
   args: { businessId: v.id("businesses") },
   handler: async (ctx, { businessId }) => {
     const data = await inventoryContext(ctx, businessId);
+    const purchases = data.purchases.filter((row: any) => (row.source ?? row.order?.source) !== 'dispapeles');
     return {
       business: data.business,
       settings: data.settings,
-      purchases: data.purchases,
-      mappings: data.mappings,
+      purchases,
+      mappings: data.mappings.filter((row: any) => !JSON.parse(row.key)[1]?.startsWith('dispapeles · ')),
       events: data.events,
       through: data.through,
       ranges: data.ledger?.ranges ?? [],
       stale: data.stale,
-      hasReview: data.hasReview,
+      hasReview: purchases.some((row: any) => row.status === 'review'),
       purchasesPending: data.purchasesPending,
     };
   },
@@ -502,10 +472,11 @@ export const dashboard = query({
       mappings,
       events,
       through,
-      hasReview,
       purchasesPending,
       stale,
     } = await inventoryContext(ctx, businessId);
+    const hasReview = purchases.some((row: any) => row.status === 'review' && (row.source ?? row.order?.source) !== 'dispapeles');
+    const beverageHasReview = purchases.some((row: any) => row.status === 'review' && (row.source ?? row.order?.source) === 'dispapeles');
     const latestCounts = new Map<string, number>();
     for (const event of events)
       if (
@@ -546,6 +517,8 @@ export const dashboard = query({
             key: variantKey(item.name, item.options),
             name: item.name,
             options: item.options,
+            category: item.category,
+            unitsPerPack: item.unitsPerPack,
           });
     const stock =
       settings && through
@@ -568,10 +541,14 @@ export const dashboard = query({
         ).first();
         if (typeof fact?.data.label === "string") product.name = fact.data.label;
       }
-    if (stock && (stale || hasReview))
+    if (stock)
       for (const product of stock.products) {
-        product.suggested = null;
-        product.daysRemaining = null;
+        const beverageReview = beverageHasReview && isCategoryBProduct(product);
+        if (beverageReview) product.reliable = false;
+        if (stale || hasReview || beverageReview) {
+          product.suggested = null;
+          product.daysRemaining = null;
+        }
       }
     return {
       settings,
@@ -580,6 +557,9 @@ export const dashboard = query({
         .sort((a: any, b: any) => b.createdAt - a.createdAt)
         .slice(0, 100),
       variants: [...variants.values()],
+      beverageCatalog: settings && [...variants.values()].some(item => item.category === 'B')
+        ? (await inventoryCatalog(ctx, business, settings.warehouse)).filter(isCategoryBProduct)
+        : [],
       warehouses: [
         ...new Set(facts.map((row: any) => row.warehouse)),
       ] as string[],
@@ -608,6 +588,7 @@ export const dashboard = query({
           }
         : null,
       hasReview,
+      beverageHasReview,
       stock,
     };
   },

@@ -5,6 +5,9 @@ import {encryptTokens} from '../lib/gmail-security.mjs';
 import {INVENTORY_QUERY} from '../lib/inventory-order-source.mjs';
 import {parseInventoryOrder} from '../lib/inventory-order-parser.mjs';
 import {sampleHtml, sampleMessage} from './fixtures/inventory-order.mjs';
+import {readFileSync} from 'node:fs';
+import {parseDispapelesPage} from '../lib/dispapeles-parser.mjs';
+import {variantKey} from '../lib/inventory-stock.mjs';
 
 const email = 'owner@example.test', key = Buffer.alloc(32, 7);
 const putObject = vi.hoisted(() => vi.fn(async () => ({versionId:'v1'})));
@@ -59,6 +62,7 @@ test('received inventory is independent of sales, scoped to its owner and dedupl
 });
 
 test.each([
+  {inventoryOrdersEnabled:true, query:'from:noreply@mailer.ww-api.com subject:"Sabrositas las arepas cuadradas Confirmación de pedido"'},
   {inventoryOrdersEnabled:undefined, query:'has:attachment filename:xlsx'},
   {inventoryOrdersEnabled:true, query:`(has:attachment filename:xlsx) OR (${INVENTORY_QUERY})`},
 ])('existing connections restrict their query and reset old cursors once: $query', async legacy => {
@@ -78,6 +82,110 @@ test.each([
   expect(second?.query).toBe(first?.query);
   await t.run(ctx => ctx.db.patch(connectionId, {syncLeaseUntil:Date.now() - 1}));
   await expect(t.mutation(internal.inventoryPurchases.receive, {connectionId, lease:'second', messageId:'expired', orderNumber:'38622', order:parseInventoryOrder(sampleHtml, '38622')})).rejects.toThrow('expiró');
+});
+
+const invoiceBytes = readFileSync(new URL('./fixtures/dispapeles.zip', import.meta.url));
+const invoicePage = JSON.parse(readFileSync(new URL('./fixtures/dispapeles-page.json', import.meta.url), 'utf8'));
+const invoiceNumber = 'FVNB5230770';
+const beverageOrder = () => ({...parseDispapelesPage(invoicePage, invoiceNumber), source:'dispapeles' as const});
+const beverageMessage = () => ({payload:{headers:[
+  {name:'From', value:'Facturación <factura.electronica@dispapeles.com>'},
+  {name:'Subject', value:`890903858;INDUSTRIA NACIONAL DE GASEOSAS S.A.S.;${invoiceNumber};01;INDUSTRIA NACIONAL DE GASEOSAS S.A.S.`},
+], parts:[{filename:'invoice.zip', mimeType:'application/zip', body:{size:invoiceBytes.length, attachmentId:'zip'}}]}});
+
+test.each([
+  ['rateLimitExceeded', 'error'],
+  ['userRateLimitExceeded', 'error'],
+  ['insufficientPermissions', 'reconnect'],
+  ['ACCESS_TOKEN_SCOPE_INSUFFICIENT', 'reconnect'],
+])('Gmail 403 %s preserves retryability unless authorization is missing', async (reason, status) => {
+  const {t, connectionId} = await setup();
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({error:{errors:[{reason}]}}, {status:403})));
+  await t.action(internal.gmailActions.syncMailbox, {connectionId});
+  expect((await t.query(internal.gmailData.connection, {connectionId}))?.status).toBe(status);
+});
+
+test('Dispapeles full and history sync extracts ZIP PDFs, deduplicates deliveries and records failures for review', async () => {
+  const {t, owner, businessId, connectionId} = await setup();
+  let history = false;
+  const spoofed = beverageMessage(); spoofed.payload.headers[0].value = '"factura.electronica@dispapeles.com" <other@example.test>';
+  const credit = beverageMessage(); credit.payload.headers[1].value = credit.payload.headers[1].value.replace(';01;', ';91;');
+  const oversized = beverageMessage(); oversized.payload.parts[0].body.size = 11 * 1024 * 1024;
+  const fetchMock = vi.fn(async (input:string) => {
+    const url = new URL(input), path = url.pathname;
+    if (path.endsWith('/profile')) return Response.json({historyId:'100'});
+    if (path.endsWith('/messages')) {
+      expect(url.searchParams.get('q')).toContain('from:factura.electronica@dispapeles.com');
+      return Response.json({messages:['invoice', 'spoofed', 'credit', 'broken', 'oversized'].map(id => ({id}))});
+    }
+    if (path.endsWith('/history')) {
+      history = true;
+      return Response.json({historyId:'110', history:[{messagesAdded:[{message:{id:'redelivery'}}]}]});
+    }
+    if (path.endsWith('/attachments/zip')) return Response.json({data:path.includes('/broken/') ? Buffer.alloc(invoiceBytes.length).toString('base64url') : invoiceBytes.toString('base64url')});
+    const messages:Record<string, unknown> = {invoice:beverageMessage(), redelivery:beverageMessage(), broken:beverageMessage(), spoofed, credit, oversized};
+    if (messages[path.split('/').at(-1)!]) return Response.json(messages[path.split('/').at(-1)!]);
+    throw Error(`Unexpected request ${path}`);
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  await t.action(internal.gmailActions.syncMailbox, {connectionId});
+  const purchases = await owner.query(api.inventoryPurchases.list, {businessId, paginationOpts:{numItems:20, cursor:null}});
+  expect(purchases.page).toHaveLength(3);
+  expect(purchases.page.find(row => row.messageId === 'invoice')).toMatchObject({source:'dispapeles', status:'received', order:{quantity:9, totalCents:15771600, items:expect.arrayContaining([expect.objectContaining({category:'B', unitsPerPack:12})])}});
+  expect(purchases.page.filter(row => row.status === 'review')).toHaveLength(2);
+  expect(fetchMock.mock.calls.filter(([url]) => url.includes('/attachments/'))).toHaveLength(2);
+  await t.action(internal.gmailActions.syncMailbox, {connectionId});
+  expect(history).toBe(true);
+  expect((await owner.query(api.inventoryPurchases.list, {businessId, paginationOpts:{numItems:20, cursor:null}})).page).toHaveLength(3);
+  expect((await t.query(internal.gmailData.connection, {connectionId}))?.historyId).toBe('110');
+  expect(await owner.query(api.imports.list, {businessId})).toEqual([]);
+});
+
+test('beverage mappings use the current warehouse catalog, preserve existing choices and allow reviewed B relationships', async () => {
+  const {t, owner, businessId, connectionId} = await setup();
+  const order = beverageOrder();
+  await t.run(async ctx => {
+    await ctx.db.insert('inventorySettings', {businessId, warehouse:'Main', targetDays:3, enabled:false});
+    const generation = await ctx.db.insert('imports', {businessId, filename:'sales.xlsx', size:1, objectKey:'sales', source:'upload', status:'published', createdAt:Date.now()});
+    await ctx.db.patch(businessId, {activeImportId:generation});
+    for (const [code, name, warehouse] of [
+      ['BG_10', 'Ginger ALE 400ml', 'Main'],
+      ['BG_07', 'Coca Cola 400ml', 'Main'],
+      ['BG_03', 'FUZE MANGO 400ML PET', 'Main'],
+      ['BG_04', 'FUZE MANZANA 400ML PET', 'Main'],
+      ['BG_04_DUP', 'FUZE MANZANA 400ML PET', 'Main'],
+      ['BG_23', 'FUZE NEGRO LIMON PET 400', 'Other'],
+      ['AA_01', 'FUZE NEGRO DURAZNO PET 400', 'Main'],
+      ['BG_ZERO', 'Coca Cola Zero 400ml', 'Main'],
+    ]) await ctx.db.insert('facts', {businessId, generation, ordinal:0, kind:'product', day:'2025-01-01', data:{kind:'product', key:code, label:name, warehouse, day:'2025-01-01'}});
+    await ctx.db.insert('inventoryMappings', {businessId, key:variantKey(order.items[0].name, order.items[0].options), components:[{code:'BG_10', units:24}], revision:2});
+  });
+  await t.mutation(internal.gmailData.claim, {connectionId, lease:'invoice'});
+  const args = {connectionId, lease:'invoice', messageId:'invoice', orderNumber:invoiceNumber, order};
+  const id = await t.mutation(internal.inventoryPurchases.receive, args);
+  expect(await t.mutation(internal.inventoryPurchases.receive, {...args, messageId:'redelivery'})).toBe(id);
+  const mappings = await t.run(ctx => ctx.db.query('inventoryMappings').collect());
+  expect(mappings).toHaveLength(4);
+  expect(mappings.find(row => row.components[0].code === 'BG_10')).toMatchObject({components:[{units:24}], revision:2});
+  expect(mappings.find(row => row.components[0].code === 'BG_07')).toMatchObject({components:[{units:12}], revision:1});
+  expect(mappings.some(row => row.components[0].code === 'BG_04')).toBe(false);
+  expect(mappings.some(row => row.components[0].code === 'BG_23')).toBe(false);
+  const item = order.items[3];
+  const mapping = {businessId, name:item.name, options:item.options, components:[{code:'BG_04', units:6}], revision:0};
+  await expect(owner.mutation(api.inventory.saveMapping, {...mapping, components:[{code:'AA_01', units:6}]})).rejects.toThrow('categoría B');
+  await expect(owner.mutation(api.inventory.saveMapping, {...mapping, components:[{code:'BG_23', units:6}]})).rejects.toThrow('categoría B');
+  await expect(t.mutation(api.inventory.saveMapping, mapping)).rejects.toThrow();
+  await owner.mutation(api.inventory.saveMapping, mapping);
+  await expect(owner.mutation(api.inventory.saveMapping, mapping)).rejects.toThrow('cambió');
+  const dashboard = await owner.query(api.inventory.dashboard, {businessId, refresh:0});
+  expect(dashboard.beverageCatalog.some(row => row.code === 'BG_04')).toBe(true);
+  expect(dashboard.variants.filter(row => row.category === 'B')).toHaveLength(8);
+  await t.mutation(internal.inventoryPurchases.receive, {connectionId, lease:'invoice', messageId:'unreadable', orderNumber:'FVNB999', source:'dispapeles', error:'PDF inválido'});
+  expect(await owner.query(api.inventory.dashboard, {businessId, refresh:0})).toMatchObject({hasReview:false, beverageHasReview:true});
+  const forecast = await owner.query(internal.inventory.forecastContext, {businessId});
+  expect(forecast.purchases).toEqual([]);
+  expect(forecast.mappings).toEqual([]);
+  expect(forecast.hasReview).toBe(false);
 });
 
 test('full and history sync only ingest matching inventory confirmations and ignore Excel attachments', async () => {

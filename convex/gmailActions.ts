@@ -7,6 +7,8 @@ import {internal} from "./_generated/api";
 import {decryptTokens,encryptTokens,tokenKey} from "../lib/gmail-security.mjs";
 import {inventoryOrderNumber} from "../lib/inventory-order-source.mjs";
 import {InventoryOrderError,MAX_ORDER_BYTES,orderHtmlPart,decodeOrderBody,parseInventoryOrder} from "../lib/inventory-order-parser.mjs";
+import {dispapelesInvoiceNumber,dispapelesZipParts} from "../lib/dispapeles-source.mjs";
+import {MAX_INVOICE_BYTES,decodeInvoiceAttachment,parseDispapelesInvoice} from "../lib/dispapeles-parser.mjs";
 
 const SCOPE="https://www.googleapis.com/auth/gmail.readonly";
 const API="https://gmail.googleapis.com/gmail/v1/users/me";
@@ -23,7 +25,12 @@ class GmailError extends Error {
 
 async function google(url:string,accessToken:string){
   const response=await fetch(url,{headers:{Authorization:`Bearer ${accessToken}`},signal:AbortSignal.timeout(30000)});
-  if(!response.ok)throw new GmailError(response.status,response.status===401||response.status===403);
+  if(!response.ok){
+    const failure=await response.json().catch(()=>null);
+    const reasons=[...(failure?.error?.errors??[]).map((entry:any)=>entry.reason),...(failure?.error?.details??[]).map((entry:any)=>entry.reason)];
+    const reconnect=response.status===401||response.status===403&&reasons.some(reason=>['authError','insufficientPermissions','ACCESS_TOKEN_SCOPE_INSUFFICIENT'].includes(reason));
+    throw new GmailError(response.status,reconnect);
+  }
   return await response.json();
 }
 
@@ -97,6 +104,22 @@ export const syncMailbox=internalAction({args:{connectionId:v.id("gmailConnectio
           parseError=error.message;
         }
         await ctx.runMutation(internal.inventoryPurchases.receive,{connectionId,lease,messageId,orderNumber,order,error:parseError});
+      }
+      const invoiceNumber=dispapelesInvoiceNumber(message.payload);
+      if(invoiceNumber){
+        let order,parseError;
+        try{
+          const parts=dispapelesZipParts(message.payload);
+          if(parts.length!==1)throw new InventoryOrderError("La factura debe contener un único archivo ZIP.");
+          const part=parts[0];
+          if(!Number.isSafeInteger(part.size)||part.size<=0||part.size>MAX_INVOICE_BYTES)throw new InventoryOrderError("El ZIP está vacío o supera 10 MB.");
+          const body=part.data?part:part.attachmentId?await google(`${API}/messages/${encodeURIComponent(messageId)}/attachments/${encodeURIComponent(part.attachmentId)}`,tokens.accessToken):{};
+          order={...await parseDispapelesInvoice(decodeInvoiceAttachment(part,body.data),invoiceNumber),source:'dispapeles' as const};
+        }catch(error){
+          if(!(error instanceof InventoryOrderError))throw error;
+          parseError=error.message;
+        }
+        await ctx.runMutation(internal.inventoryPurchases.receive,{connectionId,lease,messageId,orderNumber:invoiceNumber,order,error:parseError,source:'dispapeles'});
       }
     }
     const complete=!page.nextPageToken;

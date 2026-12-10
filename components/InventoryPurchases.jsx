@@ -183,6 +183,7 @@ function InventoryOrderList({ businessId }) {
                   >
                     <span>
                       {item.name}
+                      {item.category && <Badge variant="secondary" className="ml-2">Categoría {item.category}</Badge>}
                       {item.options && (
                         <small className="block text-muted-foreground">
                           {item.options}

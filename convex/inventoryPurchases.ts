@@ -5,6 +5,9 @@ import {requireBusiness} from './access';
 import {inventoryOrder} from '../lib/inventory-order-fields';
 import {buildInventoryInsights, validateInventoryRange} from '../lib/inventory-insights.mjs';
 import {addDays, businessDay} from '../lib/vendty-schedule.mjs';
+import {inventoryCatalog} from './inventoryCatalog';
+import {matchDispapelesProduct} from '../lib/dispapeles-matching.mjs';
+import {variantKey} from '../lib/inventory-stock.mjs';
 
 export const dashboard = query({
   args:{businessId:v.id('businesses'), from:v.optional(v.string()), to:v.optional(v.string())},
@@ -41,11 +44,13 @@ export const list = query({
 });
 
 export const receive = internalMutation({
-  args:{connectionId:v.id('gmailConnections'), lease:v.string(), messageId:v.string(), orderNumber:v.string(), order:v.optional(inventoryOrder), error:v.optional(v.string())},
-  handler:async(ctx, {connectionId, lease, messageId, orderNumber, order, error}) => {
+  args:{connectionId:v.id('gmailConnections'), lease:v.string(), messageId:v.string(), orderNumber:v.string(), order:v.optional(inventoryOrder), error:v.optional(v.string()), source:v.optional(v.literal('dispapeles'))},
+  handler:async(ctx, {connectionId, lease, messageId, orderNumber, order, error, source}) => {
     const connection = await ctx.db.get(connectionId);
     if (!connection || connection.syncLeaseToken !== lease || (connection.syncLeaseUntil ?? 0) <= Date.now()) throw new Error('La conexión Gmail fue cancelada o su turno expiró.');
     if ((!order && !error) || (order && error) || (order && order.orderNumber !== orderNumber)) throw new Error('Pedido de inventario inválido.');
+    source ??= order?.source;
+    if (order && source !== order.source) throw new Error('El proveedor del pedido no coincide.');
     const businessId = connection.businessId, mailbox = connection.email;
     const prior = await ctx.db.query('inventoryPurchases').withIndex('by_message', q => q.eq('businessId', businessId).eq('mailbox', mailbox).eq('messageId', messageId)).unique();
     if (prior) return prior._id;
@@ -54,6 +59,18 @@ export const receive = internalMutation({
       if (JSON.stringify(order) === JSON.stringify(received.order)) return received._id;
       error = 'Ya existe un pedido recibido con este número y datos diferentes. Revisa el correo antes de registrarlo.';
     }
-    return await ctx.db.insert('inventoryPurchases', {businessId, mailbox, messageId, orderNumber, status:error ? 'review' : 'received', order, error, createdAt:Date.now()});
+    if (order?.source === 'dispapeles' && !error) {
+      const business = await ctx.db.get(businessId);
+      const settings = await ctx.db.query('inventorySettings').withIndex('by_business', q => q.eq('businessId', businessId)).unique();
+      const catalog = business && settings ? await inventoryCatalog(ctx, business, settings.warehouse) : [];
+      for (const item of order.items) {
+        if (item.category !== 'B' || !Number.isSafeInteger(item.unitsPerPack) || item.unitsPerPack! <= 0) throw new Error('Presentación de bebida inválida.');
+        const key = variantKey(item.name, item.options);
+        const previous = await ctx.db.query('inventoryMappings').withIndex('by_key', q => q.eq('businessId', businessId).eq('key', key)).unique();
+        const product = matchDispapelesProduct(item, catalog);
+        if (!previous && product) await ctx.db.insert('inventoryMappings', {businessId, key, components:[{code:product.code, units:item.unitsPerPack!}], revision:1});
+      }
+    }
+    return await ctx.db.insert('inventoryPurchases', {businessId, mailbox, messageId, orderNumber, source, status:error ? 'review' : 'received', order, error, createdAt:Date.now()});
   }
 });
