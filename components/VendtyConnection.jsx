@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAction, useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache";
 import { ConvexError } from "convex/values";
@@ -13,7 +13,13 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { api } from "../convex/_generated/api";
-import { businessDay, reportRange } from "../lib/vendty-schedule.mjs";
+import {
+  addDays,
+  businessDay,
+  manualReportEnd,
+  reportRange,
+  validateRange,
+} from "../lib/vendty-schedule.mjs";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -502,8 +508,15 @@ function ManualRun({ busy, submitting, activeRun, message, error, submit }) {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [validation, setValidation] = useState("");
-  const today = businessDay();
-  const yesterday = reportRange(1).to;
+  const [latestDate, setLatestDate] = useState(() => manualReportEnd());
+  useEffect(() => {
+    const nextUnlock = Date.parse(`${addDays(latestDate, 1)}T22:00:00-05:00`);
+    const timer = setTimeout(
+      () => setLatestDate(manualReportEnd()),
+      Math.max(0, nextUnlock - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [latestDate]);
   return (
     <form
       className="grid gap-4 sm:grid-cols-2"
@@ -511,16 +524,14 @@ function ManualRun({ busy, submitting, activeRun, message, error, submit }) {
         event.preventDefault();
         if (busy) return;
         setValidation("");
-        if (
-          Boolean(from) !== Boolean(to) ||
-          (from &&
-            (from > to ||
-              to >= today ||
-              (Date.parse(to) - Date.parse(from)) / 86400000 > 30))
-        ) {
-          setValidation(
-            "Elige una fecha inicial y una final, en ese orden. Puedes consultar hasta 31 días, sin incluir hoy.",
-          );
+        if (Boolean(from) !== Boolean(to)) {
+          setValidation("Elige una fecha inicial y una final.");
+          return;
+        }
+        try {
+          if (from) validateRange(from, to, Date.now(), { manual: true });
+        } catch (cause) {
+          setValidation(cause.message);
           return;
         }
         submit(from ? { from, to } : {});
@@ -532,7 +543,7 @@ function ManualRun({ busy, submitting, activeRun, message, error, submit }) {
           id="vendty-from"
           type="date"
           value={from}
-          max={to || yesterday}
+          max={to && to < latestDate ? to : latestDate}
           disabled={busy}
           onChange={(event) => setFrom(event.target.value)}
         />
@@ -544,14 +555,14 @@ function ManualRun({ busy, submitting, activeRun, message, error, submit }) {
           type="date"
           value={to}
           min={from || undefined}
-          max={yesterday}
+          max={latestDate}
           disabled={busy}
           onChange={(event) => setTo(event.target.value)}
         />
       </Label>
       <p className="text-muted-foreground sm:col-span-2">
-        Hasta 31 días, sin incluir hoy. Sin fechas: usa los días de revisión
-        guardados.
+        Hasta 31 días. Puedes incluir hoy desde las 10:00 p. m., hora de
+        Colombia. Sin fechas: usa los días de revisión guardados.
       </p>
       <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
         <Button

@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { createAuthBackend, seedBusiness, sessionIdentity } from "./auth-helpers";
+import {
+  createAuthBackend,
+  seedBusiness,
+  sessionIdentity,
+} from "./auth-helpers";
 import { api, internal } from "../convex/_generated/api";
 import {
   nextDailyRun,
@@ -115,6 +119,66 @@ test("daily schedules use Colombia complete days and repeated ticks do not dupli
         Date.parse("2026-12-05T12:00:00Z"),
       ),
     ).toThrow();
+});
+
+test("manual current-day reports require 22:00 Colombia and owner access", async () => {
+  const { t, owner, businessId } = await setup();
+  const args = { businessId, from: "2026-12-04", to: "2026-12-04" };
+  vi.setSystemTime(new Date("2026-12-04T21:59:59.999-05:00"));
+  await expect(owner.mutation(api.vendty.runNow, args)).rejects.toThrow(
+    "10:00",
+  );
+  vi.setSystemTime(new Date("2026-12-04T22:00:00-05:00"));
+  await expect(t.mutation(api.vendty.runNow, args)).rejects.toThrow();
+  await expect(
+    owner.mutation(api.vendty.runNow, { ...args, to: "2026-12-05" }),
+  ).rejects.toThrow("10:00");
+  await expect(
+    owner.mutation(api.vendty.runNow, { businessId, from: args.from }),
+  ).rejects.toThrow("ambas fechas");
+  const runId = await owner.mutation(api.vendty.runNow, args);
+  expect(await t.run((ctx) => ctx.db.get(runId))).toMatchObject({
+    ...args,
+    status: "queued",
+  });
+  expect(
+    await t.mutation(internal.vendty.claim, { lease: "today" }),
+  ).toMatchObject({
+    _id: runId,
+    ...args,
+  });
+  vi.setSystemTime(new Date("2026-12-05T00:00:00-05:00"));
+  await expect(
+    owner.mutation(api.vendty.runNow, {
+      businessId,
+      from: "2026-12-05",
+      to: "2026-12-05",
+    }),
+  ).rejects.toThrow("10:00");
+});
+
+test("manual defaults and automatic reports still end yesterday after 22:00", async () => {
+  const { t, owner, businessId } = await setup();
+  vi.setSystemTime(new Date("2026-12-04T22:00:00-05:00"));
+  const runId = await owner.mutation(api.vendty.runNow, { businessId });
+  expect(await t.run((ctx) => ctx.db.get(runId))).toMatchObject({
+    from: "2026-12-01",
+    to: "2026-12-03",
+  });
+  await owner.mutation(api.vendty.configure, {
+    businessId,
+    enabled: true,
+    hourLocal: 23,
+    lookbackDays: 3,
+  });
+  vi.setSystemTime(new Date("2026-12-04T23:00:00-05:00"));
+  await t.mutation(internal.vendty.tick, {});
+  const state = await owner.query(api.vendty.status, { businessId });
+  expect(state?.runs[0]).toMatchObject({
+    from: "2026-12-01",
+    to: "2026-12-03",
+    status: "queued",
+  });
 });
 
 test("expired requesting leases become uncertain and known jobs resume without a second export", async () => {

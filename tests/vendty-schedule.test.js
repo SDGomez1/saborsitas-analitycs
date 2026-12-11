@@ -5,7 +5,47 @@ import {
   mergeRanges,
   coverageGaps,
   scheduleSettings,
+  manualReportEnd,
+  reportRange,
+  validateRange,
 } from "../lib/vendty-schedule.mjs";
+
+test("manual reports unlock today at 22:00 Colombia and reset at local midnight", () => {
+  for (const [time, latestDate, todayAllowed] of [
+    ["2026-12-10T21:59:59.999-05:00", "2026-12-09", false],
+    ["2026-12-10T22:00:00-05:00", "2026-12-10", true],
+    ["2026-12-10T23:59:59.999-05:00", "2026-12-10", true],
+    ["2026-12-11T00:00:00-05:00", "2026-12-10", false],
+    ["2027-01-01T00:00:00-05:00", "2026-12-31", false],
+  ]) {
+    const now = Date.parse(time);
+    const today = time.slice(0, 10);
+    assert.equal(manualReportEnd(now), latestDate);
+    const validateToday = () =>
+      validateRange(today, today, now, { manual: true });
+    if (todayAllowed)
+      assert.deepEqual(validateToday(), { from: today, to: today });
+    else assert.throws(validateToday);
+    assert.throws(() => validateRange(today, today, now));
+    assert.ok(reportRange(3, now).to < today);
+  }
+});
+
+test("manual reports still reject future dates, invalid dates, reversed ranges and more than 31 days", () => {
+  const now = Date.parse("2026-12-10T22:00:00-05:00");
+  assert.deepEqual(
+    validateRange("2026-11-10", "2026-12-10", now, { manual: true }),
+    { from: "2026-11-10", to: "2026-12-10" },
+  );
+  for (const [from, to] of [
+    ["2026-12-11", "2026-12-11"],
+    ["2026-12-10", "2026-12-09"],
+    ["2026-11-09", "2026-12-10"],
+    ["2026-02-30", "2026-03-01"],
+    ["", "2026-12-10"],
+  ])
+    assert.throws(() => validateRange(from, to, now, { manual: true }));
+});
 
 test("schedule boundaries respect Colombia minutes, weekdays, and anchored intervals", () => {
   const daily = { hourLocal: 6, minuteLocal: 35, lookbackDays: 3 };

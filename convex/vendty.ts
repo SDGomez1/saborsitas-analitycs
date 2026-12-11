@@ -460,10 +460,12 @@ export const runNow = mutation({
     let range;
     try {
       range =
-        from && to ? validateRange(from, to) : reportRange(row.lookbackDays);
+        from && to
+          ? validateRange(from, to, Date.now(), { manual: true })
+          : reportRange(row.lookbackDays);
     } catch {
       throw new ConvexError(
-        "Selecciona hasta 31 días completos anteriores a hoy.",
+        "Selecciona hasta 31 días. Hoy está disponible desde las 10:00 p. m., hora de Colombia.",
       );
     }
     return queue(ctx, row, range);
