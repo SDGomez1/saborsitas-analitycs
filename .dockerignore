@@ -6,5 +6,6 @@
 !infra/worker/package-lock.json
 !lib/
 !lib/vendty-browser.mjs
+!lib/vendty-cash.mjs
 !scripts/
 !scripts/vendty-worker.mjs

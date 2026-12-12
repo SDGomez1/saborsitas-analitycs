@@ -51,7 +51,12 @@ async function processJob(job){
   })();
   output('started',job.runId);
   try{
-    const bytes=await exportVendtyReport(job,{signal,checkpoint:patch=>api('checkpoint',{...base,...patch},signal)});
+    const bytes=await exportVendtyReport(job,{
+      signal,
+      checkpoint:patch=>api('checkpoint',{...base,...patch},signal),
+      saveClosures:closures=>api('closures',{...base,closures},signal),
+      onClosureError:()=>output('closures_failed',job.runId),
+    });
     signal.throwIfAborted();
     const signed=await api('upload',{...base,size:bytes.length},signal);
     await upload(bytes,signed,signal);

@@ -47,6 +47,59 @@ async function setup() {
   return { t, owner, businessId, connectionId };
 }
 
+test("cash closures require the active worker lease, stay in the business and update by shift", async () => {
+  const { t, owner, businessId } = await setup();
+  const range = { businessId, from: "2026-12-03", to: "2026-12-03" };
+  const runId = await owner.mutation(api.vendty.runNow, range);
+  const lease = "closures";
+  await t.mutation(internal.vendty.claim, { lease });
+  const row = {
+    shiftId: "14",
+    warehouse: "Local",
+    register: "Caja 1",
+    openedAt: "2026-12-03 06:00:00",
+    closedAt: "2026-12-03 22:00:00",
+    openingCents: 5000,
+    salesCents: 7000,
+    reportedCents: 12500,
+    expectedCents: 12000,
+  };
+  const args = { runId, lease, closures: [row] };
+  const receive = internal.cashClosures.receive;
+  await expect(
+    t.mutation(receive, { ...args, lease: "other" }),
+  ).rejects.toThrow();
+  for (const invalid of [
+    { closedAt: "2026-12-04 01:00:00" },
+    { salesCents: 0.5 },
+    { shiftId: "" },
+  ]) {
+    await expect(
+      t.mutation(receive, { ...args, closures: [{ ...row, ...invalid }] }),
+    ).rejects.toThrow();
+  }
+  await expect(
+    t.mutation(receive, { ...args, closures: [row, row] }),
+  ).rejects.toThrow();
+  expect((await owner.query(api.cashClosures.list, range)).rows).toEqual([]);
+  await t.mutation(receive, args);
+  await t.mutation(receive, {
+    ...args,
+    closures: [{ ...row, reportedCents: 12000 }],
+  });
+  const result = await owner.query(api.cashClosures.list, range);
+  expect(result.rows).toHaveLength(1);
+  expect(result.rows[0]).toMatchObject({ businessId, reportedCents: 12000 });
+  await expect(t.query(api.cashClosures.list, range)).rejects.toThrow();
+  const other = await seedBusiness(owner, "Otro");
+  expect(
+    (await owner.query(api.cashClosures.list, { ...range, businessId: other }))
+      .rows,
+  ).toEqual([]);
+  await owner.mutation(api.vendty.disconnect, { businessId });
+  await expect(t.mutation(receive, args)).rejects.toThrow();
+});
+
 test("Vendty credentials and settings are owner-only and stale credential saves cannot reconnect", async () => {
   const { t, owner, businessId } = await setup();
   await expect(t.query(api.vendty.status, { businessId })).rejects.toThrow();

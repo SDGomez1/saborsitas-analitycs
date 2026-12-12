@@ -1,8 +1,10 @@
 import {defineSchema,defineTable} from 'convex/server';
 import {v} from 'convex/values';
 import {inventoryOrder} from '../lib/inventory-order-fields';
+import {closureFields} from '../lib/cash-closure-fields';
 
 export default defineSchema({
+  cashClosures:defineTable({businessId:v.id('businesses'),...closureFields}).index('by_shift',['businessId','shiftId']).index('by_date',['businessId','closedAt']),
   inventorySettings:defineTable({businessId:v.id('businesses'),warehouse:v.string(),targetDays:v.number(),enabled:v.boolean(),lastRequestedAt:v.optional(v.number()),salesThrough:v.optional(v.number())}).index('by_business',['businessId']),
   inventoryMappings:defineTable({businessId:v.id('businesses'),key:v.string(),components:v.array(v.object({code:v.string(),units:v.number()})),revision:v.number()}).index('by_business',['businessId']).index('by_key',['businessId','key']),
   inventoryEvents:defineTable({businessId:v.id('businesses'),warehouse:v.string(),code:v.string(),kind:v.union(v.literal('count'),v.literal('adjustment')),quantity:v.number(),originalQuantity:v.optional(v.number()),at:v.number(),reason:v.string(),requestId:v.string(),createdAt:v.number(),userId:v.id('users')}).index('by_business',['businessId']).index('by_request',['businessId','requestId']),

@@ -22,6 +22,8 @@ export const worker = httpAction(async (ctx, request) => {
   if (mismatch)
     return new Response('{"error":"unauthorized"}', { status: 401, headers });
   try {
+    const path = new URL(request.url).pathname;
+    const maxBytes = path === "/vendty/closures" ? 128 * 1024 : 4096;
     const reader = request.body?.getReader();
     let text = "",
       length = 0;
@@ -31,7 +33,7 @@ export const worker = httpAction(async (ctx, request) => {
         const part = await reader.read();
         if (part.done) break;
         length += part.value.byteLength;
-        if (length > 4096) {
+        if (length > maxBytes) {
           await reader.cancel();
           return new Response('{"error":"invalid"}', { status: 400, headers });
         }
@@ -39,12 +41,13 @@ export const worker = httpAction(async (ctx, request) => {
       }
     text += decoder.decode();
     const args = JSON.parse(text || "{}");
-    const path = new URL(request.url).pathname;
     let result;
     if (path === "/vendty/claim")
       result = await ctx.runAction(internal.vendtyActions.claim, args);
     else if (path === "/vendty/upload")
       result = await ctx.runAction(internal.vendtyActions.upload, args);
+    else if (path === "/vendty/closures")
+      result = await ctx.runMutation(internal.cashClosures.receive, args);
     else if (path === "/vendty/complete")
       result = await ctx.runAction(internal.vendtyActions.complete, args);
     else if (path === "/vendty/checkpoint" || path === "/vendty/heartbeat")

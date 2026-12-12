@@ -11,6 +11,7 @@ test("sign-in returns to workspace routes with filters and detail selections", (
     "/inventory",
     "/inventory/baselines",
     "/inventory/comparison",
+    "/inventory/cash",
     "/inventory/forecast",
     "/inventory/orders",
     "/inventory/metrics",

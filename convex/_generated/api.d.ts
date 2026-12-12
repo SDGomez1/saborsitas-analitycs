@@ -14,6 +14,7 @@ import type * as analyticsShared from "../analyticsShared.js";
 import type * as auth from "../auth.js";
 import type * as aws from "../aws.js";
 import type * as businesses from "../businesses.js";
+import type * as cashClosures from "../cashClosures.js";
 import type * as cleanup from "../cleanup.js";
 import type * as crons from "../crons.js";
 import type * as gmail from "../gmail.js";
@@ -50,6 +51,7 @@ declare const fullApi: ApiFromModules<{
   auth: typeof auth;
   aws: typeof aws;
   businesses: typeof businesses;
+  cashClosures: typeof cashClosures;
   cleanup: typeof cleanup;
   crons: typeof crons;
   gmail: typeof gmail;

@@ -54,6 +54,7 @@ test("all workspace routes are protected while auth handlers and assets are excl
     "/inventory",
     "/inventory/baselines",
     "/inventory/comparison",
+    "/inventory/cash",
     "/inventory/forecast",
     "/inventory/orders",
     "/inventory/metrics",

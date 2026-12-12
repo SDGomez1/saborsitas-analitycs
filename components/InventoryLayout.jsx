@@ -11,6 +11,7 @@ const links = [
   ["/inventory", "Inventario actual"],
   ["/inventory/baselines", "Inventarios base"],
   ["/inventory/comparison", "Comparar conteos"],
+  ["/inventory/cash", "Cierres de caja"],
   ["/inventory/forecast", "Próxima compra"],
   ["/inventory/orders", "Compras por pedido"],
   ["/inventory/metrics", "Análisis de compras"],
