@@ -278,6 +278,25 @@ test("December 7 closing inventory is owned, report-matched, idempotent and subt
     sold: 1,
     count: { quantity: 7, at: localTime("2026-12-08") },
   });
+  const base = await owner.query(api.inventory.baselines, { businessId });
+  expect(base?.catalog).toEqual([{ code: "A", name: "La Diva" }]);
+  expect(base?.counts).toMatchObject([
+    { code: "A", day: "2026-12-08", quantity: 7 },
+  ]);
+  await owner.mutation(api.inventory.saveBaseline, {
+    businessId,
+    day: "2026-12-08",
+    create: false,
+    changes: [{ code: "A", previous: 7, quantity: 10 }],
+  });
+  expect(
+    await owner.mutation(api.inventory.applyOpeningInventory, { businessId }),
+  ).toBe(0);
+  expect(
+    (
+      await owner.query(api.inventory.dashboard, { businessId, refresh: 1 })
+    ).stock?.products.find((row) => row.code === "A")?.available,
+  ).toBe(9);
   vi.setSystemTime(new Date("2026-12-09T21:15:00Z"));
   await t.run(async ctx => {
     const settings = await ctx.db.query("inventorySettings").first();
@@ -661,3 +680,170 @@ test("opening catalog skips repeated sales without losing aliases or ambiguous c
     "D",
   );
 }, 15000);
+
+test("base inventories save multiple counts and correct stock without changing adjustments or other dates", async () => {
+  const { t, owner, businessId } = await setup();
+  const day = "2026-12-02";
+  const earlier = {
+    businessId,
+    day: "2026-12-01",
+    code: "A",
+    kind: "count" as const,
+    quantity: 6,
+    reason: "Inicial",
+    requestId: "first-count-0001",
+  };
+  await owner.mutation(api.inventory.recordEvent, earlier);
+  await owner.mutation(api.inventory.recordEvent, {
+    ...earlier,
+    day,
+    kind: "adjustment",
+    quantity: -1,
+    requestId: "adjustment-00001",
+  });
+  await t.run(async (ctx) => {
+    const settings = await ctx.db.query("inventorySettings").first();
+    await ctx.db.patch(settings!._id, {
+      salesThrough: localTime("2026-12-04"),
+    });
+  });
+  await owner.mutation(api.inventory.saveBaseline, {
+    businessId,
+    day,
+    create: true,
+    changes: [
+      { code: "A", previous: null, quantity: 8 },
+      { code: "B", previous: null, quantity: 0 },
+    ],
+  });
+  await owner.mutation(api.inventory.saveBaseline, {
+    businessId,
+    day,
+    create: false,
+    changes: [
+      { code: "A", previous: 8, quantity: 9.25 },
+      { code: "C", previous: null, quantity: 2 },
+    ],
+  });
+  const data = await owner.query(api.inventory.baselines, { businessId });
+  expect(data?.counts).toMatchObject([
+    { day: earlier.day, code: "A", quantity: 6 },
+    { day, code: "A", quantity: 9.25 },
+    { day, code: "B", quantity: 0 },
+    { day, code: "C", quantity: 2 },
+  ]);
+  const stock = await owner.query(api.inventory.dashboard, {
+    businessId,
+    refresh: 0,
+  });
+  expect(stock.stock?.products.find((row) => row.code === "A")).toMatchObject({
+    available: 8.25,
+    adjustments: -1,
+  });
+  const comparison = await owner.query(api.inventory.comparison, {
+    businessId,
+  });
+  expect(comparison.rows.find((row) => row.code === "A")).toMatchObject({
+    actual: 9.25,
+    previous: { quantity: 6 },
+  });
+});
+
+test("base inventories reject unauthorized, duplicate, invalid and stale writes atomically", async () => {
+  const { t, owner, businessId } = await setup();
+  const row = { code: "A", previous: null, quantity: 2 };
+  const args = { businessId, day: "2026-12-02", create: true, changes: [row] };
+  await expect(
+    t.query(api.inventory.baselines, { businessId }),
+  ).rejects.toThrow();
+  await expect(t.mutation(api.inventory.saveBaseline, args)).rejects.toThrow();
+  for (const invalid of [
+    { day: "2026-02-30" },
+    { day: "2026-12-05" },
+    { changes: [] },
+    { changes: [row, row] },
+    { changes: [{ ...row, code: " " }] },
+    { changes: [{ ...row, quantity: -1 }] },
+    { changes: [{ ...row, quantity: 0.0000001 }] },
+  ]) {
+    await expect(
+      owner.mutation(api.inventory.saveBaseline, { ...args, ...invalid }),
+    ).rejects.toThrow();
+  }
+  await owner.mutation(api.inventory.saveBaseline, args);
+  await expect(
+    owner.mutation(api.inventory.saveBaseline, args),
+  ).rejects.toThrow("Ya existe");
+  await expect(
+    owner.mutation(api.inventory.saveBaseline, {
+      ...args,
+      create: false,
+      changes: [
+        { ...row, code: "B" },
+        { ...row, previous: 1, quantity: 4 },
+      ],
+    }),
+  ).rejects.toThrow("cambió");
+  expect(
+    (await owner.query(api.inventory.baselines, { businessId }))?.counts,
+  ).toMatchObject([{ code: "A", quantity: 2 }]);
+});
+
+test("first setup uses report warehouses and prevents codes from a different warehouse", async () => {
+  const { t, owner, businessId } = await setup();
+  await t.run(async (ctx) => {
+    const settings = await ctx.db.query("inventorySettings").first();
+    await ctx.db.delete(settings!._id);
+    const generation = await ctx.db.insert("imports", {
+      businessId,
+      filename: "sales.xlsx",
+      size: 1,
+      objectKey: "key",
+      source: "upload",
+      status: "published",
+      createdAt: Date.now(),
+    });
+    await ctx.db.patch(businessId, { activeImportId: generation });
+    for (const [ordinal, warehouse] of ["Local", "Other", "Local"].entries()) {
+      await ctx.db.insert("facts", {
+        businessId,
+        generation,
+        ordinal,
+        kind: "product",
+        day: "2026-12-01",
+        data: { key: String(ordinal), label: "Producto", warehouse },
+      });
+    }
+  });
+  expect(
+    await owner.query(api.inventory.baselines, { businessId }),
+  ).toMatchObject({ warehouse: null, warehouses: ["Local", "Other"] });
+  const config = {
+    businessId,
+    warehouse: "Local",
+    targetDays: 3,
+    enabled: false,
+    initialSetup: true,
+  };
+  await expect(
+    owner.mutation(api.inventory.configure, { ...config, warehouse: "Locl" }),
+  ).rejects.toThrow("bodega");
+  await owner.mutation(api.inventory.configure, config);
+  await expect(owner.mutation(api.inventory.configure, config)).rejects.toThrow(
+    "Ya se configuró",
+  );
+  await expect(
+    owner.mutation(api.inventory.saveBaseline, {
+      businessId,
+      create: true,
+      day: "2026-12-01",
+      changes: [{ code: "1", previous: null, quantity: 4 }],
+    }),
+  ).rejects.toThrow("catálogo");
+  await owner.mutation(api.inventory.saveBaseline, {
+    businessId,
+    create: true,
+    day: "2026-12-01",
+    changes: [{ code: "2", previous: null, quantity: 4 }],
+  });
+});

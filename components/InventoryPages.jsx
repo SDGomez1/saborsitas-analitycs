@@ -1,7 +1,8 @@
 "use client";
 
-import { useBusiness } from "./BusinessContext.jsx";
+import { useBusiness, useForecastState } from "./BusinessContext.jsx";
 import InventoryStock from "./InventoryStock.jsx";
+import InventoryBaselines from "./InventoryBaselines.jsx";
 import InventoryComparison from "./InventoryComparison.jsx";
 import InventoryForecast from "./InventoryForecast.jsx";
 import InventoryOrders from "./InventoryOrders.jsx";
@@ -10,6 +11,20 @@ import InventoryDashboard from "./InventoryDashboard.jsx";
 export function StockScreen() {
   const { business } = useBusiness();
   return <InventoryStock businessId={business._id} />;
+}
+
+export function BaselinesScreen() {
+  const { business } = useBusiness();
+  const { setRequest, setCopyState } = useForecastState();
+  return (
+    <InventoryBaselines
+      businessId={business._id}
+      onSaved={() => {
+        setRequest({});
+        setCopyState({});
+      }}
+    />
+  );
 }
 
 export function ComparisonScreen() {

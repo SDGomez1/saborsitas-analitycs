@@ -9,6 +9,7 @@ test("sign-in returns to workspace routes with filters and detail selections", (
     "/baskets",
     "/invoices?invoice=invoice-id",
     "/inventory",
+    "/inventory/baselines",
     "/inventory/comparison",
     "/inventory/forecast",
     "/inventory/orders",

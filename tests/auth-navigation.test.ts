@@ -52,6 +52,7 @@ test("all workspace routes are protected while auth handlers and assets are excl
     "/baskets",
     "/invoices?invoice=test-id",
     "/inventory",
+    "/inventory/baselines",
     "/inventory/comparison",
     "/inventory/forecast",
     "/inventory/orders",

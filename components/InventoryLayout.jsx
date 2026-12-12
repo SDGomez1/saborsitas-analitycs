@@ -9,6 +9,7 @@ import { salesHref } from "../lib/sales-navigation.mjs";
 
 const links = [
   ["/inventory", "Inventario actual"],
+  ["/inventory/baselines", "Inventarios base"],
   ["/inventory/comparison", "Comparar conteos"],
   ["/inventory/forecast", "Próxima compra"],
   ["/inventory/orders", "Compras por pedido"],

@@ -7,7 +7,7 @@ import {
 } from "./_generated/server";
 import { internal } from "./_generated/api";
 import type { QueryCtx } from "./_generated/server";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { requireBusiness } from "./access";
 import { inventoryCatalog } from "./inventoryCatalog";
 import { isCategoryBProduct } from "../lib/dispapeles-matching.mjs";
@@ -64,14 +64,40 @@ async function requestSync(ctx: any, settings: any) {
   return sales;
 }
 
+async function warehouseOptions(ctx: QueryCtx, generation?: Id<"imports">) {
+  const warehouses: string[] = [];
+  if (!generation) return warehouses;
+  // Skip all the sale lines for each warehouse using the catalog index.
+  while (true) {
+    const last = warehouses[warehouses.length - 1];
+    const row = await ctx.db
+      .query("facts")
+      .withIndex("by_generation_product_catalog", (q) => {
+        const products = q.eq("generation", generation).eq("kind", "product");
+        return last === undefined
+          ? products
+          : products.gt("data.warehouse", last);
+      })
+      .first();
+    if (!row) return warehouses;
+    const warehouse = row.data.warehouse;
+    if (typeof warehouse !== "string" || !warehouse.trim())
+      throw new ConvexError(
+        "El reporte contiene una bodega sin nombre válido.",
+      );
+    warehouses.push(warehouse);
+  }
+}
+
 export const configure = mutation({
   args: {
     businessId: v.id("businesses"),
     warehouse: v.string(),
     targetDays: v.number(),
     enabled: v.boolean(),
+    initialSetup: v.optional(v.boolean()),
   },
-  handler: async (ctx, { businessId, ...args }) => {
+  handler: async (ctx, { businessId, initialSetup, ...args }) => {
     const business = await requireBusiness(ctx, businessId);
     if (business.timezone !== "America/Bogota")
       throw new ConvexError(
@@ -88,6 +114,15 @@ export const configure = mutation({
         "Indica una bodega y una cobertura entre 2 y 90 días.",
       );
     const existing = await settingsFor(ctx, businessId);
+    if (initialSetup) {
+      if (existing)
+        throw new ConvexError(
+          "Ya se configuró la bodega. Actualiza la página.",
+        );
+      const options = await warehouseOptions(ctx, business.activeImportId);
+      if (options.length && !options.includes(args.warehouse.trim()))
+        throw new ConvexError("Elige una bodega del reporte de ventas.");
+    }
     if (existing && existing.warehouse !== args.warehouse.trim())
       throw new ConvexError(
         "La bodega de recepción ya está configurada. No se puede reasignar el historial.",
@@ -148,11 +183,21 @@ export const saveMapping = mutation({
         throw new ConvexError("Código Vendty inválido.");
     }
     const key = variantKey(name, options);
-    if (options.startsWith('Dispapeles · ')) {
+    if (options.startsWith("Dispapeles · ")) {
       const settings = await settingsFor(ctx, businessId);
-      const catalog = settings ? await inventoryCatalog(ctx, business, settings.warehouse) : [];
-      if (components.length !== 1 || !catalog.some(product => product.code === components[0].code && isCategoryBProduct(product)))
-        throw new ConvexError('Selecciona un producto existente de categoría B.');
+      const catalog = settings
+        ? await inventoryCatalog(ctx, business, settings.warehouse)
+        : [];
+      if (
+        components.length !== 1 ||
+        !catalog.some(
+          (product) =>
+            product.code === components[0].code && isCategoryBProduct(product),
+        )
+      )
+        throw new ConvexError(
+          "Selecciona un producto existente de categoría B.",
+        );
     }
     const previous = await ctx.db
       .query("inventoryMappings")
@@ -174,6 +219,167 @@ export const saveMapping = mutation({
   },
 });
 
+const eventLimit = 5000;
+
+function inventoryEvents(
+  ctx: QueryCtx,
+  businessId: Id<"businesses">,
+): Promise<Doc<"inventoryEvents">[]> {
+  return bounded(
+    ctx.db
+      .query("inventoryEvents")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId)),
+    eventLimit,
+  );
+}
+
+function eventTime(day: string) {
+  const at = localTime(day);
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(day) ||
+    !Number.isFinite(at) ||
+    businessDay(at) !== day ||
+    day > businessDay()
+  )
+    throw new ConvexError("Indica una fecha válida, hasta hoy.");
+  return at;
+}
+
+function validateMovement(
+  code: string,
+  quantity: number,
+  kind: "count" | "adjustment",
+) {
+  if (!code.trim() || code !== code.trim() || code.length > 200)
+    throw new ConvexError("Código Vendty inválido.");
+  validQuantity(quantity);
+  if (kind === "count" && quantity < 0)
+    throw new ConvexError("El conteo no puede ser negativo.");
+}
+
+export const baselines = query({
+  args: { businessId: v.id("businesses") },
+  handler: async (ctx, { businessId }) => {
+    const business = await requireBusiness(ctx, businessId);
+    const settings = await settingsFor(ctx, businessId);
+    if (!settings)
+      return {
+        warehouse: null,
+        warehouses: await warehouseOptions(ctx, business.activeImportId),
+        catalog: [],
+        counts: [],
+      };
+    const warehouse: string = settings.warehouse;
+    const events = await inventoryEvents(ctx, businessId);
+    const catalog = await inventoryCatalog(ctx, business, warehouse);
+    const counts = events
+      .filter((row) => row.warehouse === warehouse && row.kind === "count")
+      .map(({ at, code, quantity, reason }) => ({
+        day: businessDay(at),
+        code,
+        quantity,
+        reason,
+      }));
+    return { warehouse, catalog, counts };
+  },
+});
+
+export const saveBaseline = mutation({
+  args: {
+    businessId: v.id("businesses"),
+    day: v.string(),
+    create: v.boolean(),
+    changes: v.array(
+      v.object({
+        code: v.string(),
+        quantity: v.number(),
+        previous: v.union(v.number(), v.null()),
+      }),
+    ),
+  },
+  handler: async (ctx, { businessId, day, create, changes }) => {
+    const business = await requireBusiness(ctx, businessId);
+    const settings = await settingsFor(ctx, businessId);
+    if (!settings) throw new ConvexError("Configura el inventario primero.");
+    const at = eventTime(day);
+    if (
+      !changes.length ||
+      new Set(changes.map((row) => row.code)).size !== changes.length
+    )
+      throw new ConvexError(
+        "Indica al menos un producto y no repitas códigos.",
+      );
+
+    const events = await inventoryEvents(ctx, businessId);
+    const counts = new Map(
+      events
+        .filter(
+          (row) =>
+            row.warehouse === settings.warehouse &&
+            row.kind === "count" &&
+            row.at === at,
+        )
+        .map((row) => [row.code, row]),
+    );
+    if (create && counts.size)
+      throw new ConvexError(
+        "Ya existe un inventario base para esta fecha. Puedes editarlo.",
+      );
+    if (!create && !counts.size)
+      throw new ConvexError("No existe un inventario base para esta fecha.");
+    if (
+      events.length + changes.filter((row) => row.previous === null).length >
+      eventLimit
+    )
+      throw new ConvexError("El historial excedería el límite de movimientos.");
+
+    const known = new Set(
+      events
+        .filter(
+          (row) => row.kind === "count" && row.warehouse === settings.warehouse,
+        )
+        .map((row) => row.code),
+    );
+    if (changes.some((row) => !known.has(row.code))) {
+      const catalog = await inventoryCatalog(ctx, business, settings.warehouse);
+      for (const product of catalog) known.add(product.code);
+      if (catalog.length && changes.some((row) => !known.has(row.code)))
+        throw new ConvexError(
+          "Hay un código que no pertenece al catálogo de esta bodega. Revisa los productos.",
+        );
+    }
+
+    for (const { code, quantity, previous } of changes) {
+      validateMovement(code, quantity, "count");
+      const count = counts.get(code);
+      if ((count?.quantity ?? null) !== previous)
+        throw new ConvexError(
+          `El conteo de ${code} cambió. Vuelve a revisar las cantidades.`,
+        );
+      if (count) {
+        // Keep the original request replayable after a correction.
+        await ctx.db.patch(count._id, {
+          originalQuantity: count.originalQuantity ?? count.quantity,
+          quantity,
+        });
+      } else {
+        await ctx.db.insert("inventoryEvents", {
+          businessId,
+          warehouse: settings.warehouse,
+          code,
+          kind: "count",
+          quantity,
+          at,
+          reason: "Inventario base",
+          requestId: `baseline:${day}:${code}`,
+          createdAt: Date.now(),
+          userId: business.ownerId,
+        });
+      }
+    }
+  },
+});
+
 export const recordEvent = mutation({
   args: {
     businessId: v.id("businesses"),
@@ -188,22 +394,9 @@ export const recordEvent = mutation({
     const business = await requireBusiness(ctx, businessId);
     const settings = await settingsFor(ctx, businessId);
     if (!settings) throw new ConvexError("Configura el inventario primero.");
-    validQuantity(args.quantity);
-    const at = localTime(day);
+    const at = eventTime(day);
+    validateMovement(args.code, args.quantity, args.kind);
     if (
-      !/^\d{4}-\d{2}-\d{2}$/.test(day) ||
-      !Number.isFinite(at) ||
-      businessDay(at) !== day ||
-      day > businessDay() ||
-      (args.kind === "count" && args.quantity < 0)
-    )
-      throw new ConvexError(
-        "Indica un conteo no negativo y una fecha válida, hasta hoy.",
-      );
-    if (
-      !args.code.trim() ||
-      args.code !== args.code.trim() ||
-      args.code.length > 200 ||
       !args.reason.trim() ||
       args.reason.length > 500 ||
       !/^[\w-]{16,100}$/.test(args.requestId)
@@ -219,7 +412,7 @@ export const recordEvent = mutation({
       if (
         prior.code !== args.code ||
         prior.kind !== args.kind ||
-        prior.quantity !== args.quantity ||
+        (prior.originalQuantity ?? prior.quantity) !== args.quantity ||
         prior.at !== at ||
         prior.reason !== args.reason
       )
@@ -227,12 +420,7 @@ export const recordEvent = mutation({
       return prior._id;
     }
     if (args.kind === "count") {
-      const events = await bounded(
-        ctx.db
-          .query("inventoryEvents")
-          .withIndex("by_business", (q) => q.eq("businessId", businessId)),
-        5000,
-      );
+      const events = await inventoryEvents(ctx, businessId);
       if (
         events.some(
           (event: any) =>
@@ -243,7 +431,7 @@ export const recordEvent = mutation({
         )
       )
         throw new ConvexError(
-          "Ya existe un conteo para este producto y fecha. Registra la corrección como ajuste.",
+          "Ya existe un conteo para este producto y fecha. Corrígelo en Inventarios base.",
         );
     }
     return ctx.db.insert("inventoryEvents", {
@@ -300,12 +488,7 @@ export const applyOpeningInventory = mutation({
       throw new ConvexError(
         "No hay coincidencias únicas en los reportes de esta bodega.",
       );
-    const events = await bounded(
-      ctx.db
-        .query("inventoryEvents")
-        .withIndex("by_business", (q) => q.eq("businessId", businessId)),
-      5000,
-    );
+    const events = await inventoryEvents(ctx, businessId);
     let inserted = 0;
     for (const row of matches) {
       const code = row.product.code;
@@ -316,7 +499,7 @@ export const applyOpeningInventory = mutation({
           prior.at !== at ||
           prior.code !== code ||
           prior.kind !== "count" ||
-          prior.quantity !== row.quantity ||
+          (prior.originalQuantity ?? prior.quantity) !== row.quantity ||
           prior.warehouse !== settings.warehouse
         )
           throw new ConvexError(
@@ -394,12 +577,7 @@ async function inventoryContext(ctx: QueryCtx, businessId: Id<"businesses">) {
       .withIndex("by_business", (q) => q.eq("businessId", businessId)),
     1000,
   );
-  const events = await bounded(
-    ctx.db
-      .query("inventoryEvents")
-      .withIndex("by_business", (q) => q.eq("businessId", businessId)),
-    5000,
-  );
+  const events = await inventoryEvents(ctx, businessId);
   const importId = business.latestImportId ?? business.activeImportId;
   const salesImport = importId ? await ctx.db.get(importId) : null;
   const observedThrough =

@@ -103,15 +103,19 @@ export default function InventoryForecast({ businessId }) {
     event.preventDefault();
     if (pending.current) return;
     pending.current = true;
-    setRequest({ key, loading: true });
+    const request = { key, loading: true };
+    setRequest(request);
+    // A saved inventory can invalidate a forecast while it is running.
+    const finish = (response) =>
+      setRequest((current) => (current === request ? response : current));
     try {
       const result = await calculate({
         businessId,
         ...(days ? { days: Number(days) } : {}),
       });
-      setRequest({ key, result });
+      finish({ key, result });
     } catch (error) {
-      setRequest({
+      finish({
         key,
         error:
           typeof error?.data === "string"
