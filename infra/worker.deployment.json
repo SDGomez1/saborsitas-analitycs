@@ -9,7 +9,7 @@
     "RepositoryUri": "700335172441.dkr.ecr.us-east-1.amazonaws.com/vendty-analytics-dev-worker",
     "LogGroupName": "/vendty-analytics/dev/worker",
     "SubnetIds": "subnet-084f98d6a2f040642,subnet-06388913195d09d1e",
-    "TaskDefinitionArn": "arn:aws:ecs:us-east-1:700335172441:task-definition/vendty-analytics-dev-worker:3"
+    "TaskDefinitionArn": "arn:aws:ecs:us-east-1:700335172441:task-definition/vendty-analytics-dev-worker:4"
   },
   "convexDeployment": "prod:diligent-mosquito-406",
   "storagePrefix": "prod/",
@@ -19,6 +19,6 @@
   },
   "logRetentionDays": 7,
   "workerTokenParameter": "/vendty-analytics/prod/worker-token",
-  "imageTag": "worker-20261204-2",
-  "imageDigest": "sha256:98d4ec1c7db7ec5ae29b6ddedc0d19b26e752658827b5b43a268575e20338448"
+  "imageTag": "worker-20261212-0fe4d7c",
+  "imageDigest": "sha256:a2446759f245376011e7762cc7e7bf7ff44cad37af6ca096963531aeec37d6c1"
 }
